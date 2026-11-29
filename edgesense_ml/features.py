@@ -3,8 +3,10 @@
 BASE (15): 10 vibration (averaged over the 5 accelerometers), 4 current, 1 voltage.
 EXTRA (6, all read off the FFT already computed): shaft speed estimated from the current fundamental,
 vibration energy at 1x/2x/3x shaft speed, and energy around the BPFO/BPFI bearing fault frequencies.
-Shaft speed is estimated as SLIP_RATIO * supply frequency (2-pole motor, ~2 % slip: an assumption);
-BPFO/BPFI ratios are textbook values, real bearings differ.
+Shaft speed is estimated as SLIP_RATIO * supply frequency / pole pairs (~2 % slip: an assumption). The pole pairs come
+from the motor nameplate: 1 for a 2-pole motor (default; the simulator and NLN-EMP Motor-4, 2070 rpm at 35 Hz),
+2 for a 4-pole motor (NLN-EMP Motor-2, 1480 rpm at 50 Hz). A wrong value puts the 1x/2x/3x and bearing bands at the
+wrong frequencies. BPFO/BPFI ratios are textbook values, real bearings differ.
 """
 import numpy as np
 from scipy import stats
@@ -72,10 +74,18 @@ def _electrical(cur, volt):
     return el, f0
 
 
-def window_features(vib, cur, volt, extended=True):
-    """vib (5,n) in g, cur (3,n) in A, volt (3,n) in V -> 21 features (15 if extended=False), order of FEATURE_NAMES."""
+def shaft_hz(f0, pole_pairs=1):
+    """Shaft rotation frequency from the supply (current fundamental) frequency."""
+    if pole_pairs < 1:
+        raise ValueError(f"pole_pairs must be >= 1 (got {pole_pairs})")
+    return SLIP_RATIO * f0 / pole_pairs
+
+
+def window_features(vib, cur, volt, extended=True, pole_pairs=1):
+    """vib (5,n) in g, cur (3,n) in A, volt (3,n) in V -> 21 features (15 if extended=False), order of FEATURE_NAMES.
+    pole_pairs: of the monitored motor (1 = 2-pole, 2 = 4-pole), used for the shaft-speed based features."""
     el, f0 = _electrical(cur, volt)
-    fr = SLIP_RATIO * f0
+    fr = shaft_hz(f0, pole_pairs)
     ch = np.mean([_vib_channel(c, fr, extended) for c in vib], axis=0)
     if not extended:
         return np.concatenate([ch, el])
