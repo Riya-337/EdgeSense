@@ -1,0 +1,338 @@
+{
+  "full": {
+    "nln": {
+      "test_source": "nln",
+      "features": 21,
+      "S": {
+        "precision": 0.6394,
+        "recall": 1.0,
+        "f1": 0.78,
+        "balanced_accuracy": 0.5,
+        "healthy_false_alarm": 1.0,
+        "n_windows": 27552,
+        "n_healthy": 9936
+      },
+      "R": {
+        "precision": 0.7174,
+        "recall": 0.9289,
+        "f1": 0.8096,
+        "balanced_accuracy": 0.6401,
+        "healthy_false_alarm": 0.6487,
+        "n_windows": 27552,
+        "n_healthy": 9936
+      },
+      "S+R": {
+        "precision": 0.7016,
+        "recall": 0.9377,
+        "f1": 0.8027,
+        "balanced_accuracy": 0.6154,
+        "healthy_false_alarm": 0.7069,
+        "n_windows": 27552,
+        "n_healthy": 9936
+      }
+    }
+  },
+  "core": {
+    "kaist": {
+      "S": {
+        "precision": 0.88,
+        "recall": 1.0,
+        "f1": 0.9362,
+        "balanced_accuracy": 0.5,
+        "healthy_false_alarm": 1.0,
+        "n_windows": 4500,
+        "n_healthy": 540
+      },
+      "R": {
+        "precision": 0.8813,
+        "recall": 0.9904,
+        "f1": 0.9327,
+        "balanced_accuracy": 0.5063,
+        "healthy_false_alarm": 0.9778,
+        "n_windows": 4500,
+        "n_healthy": 540
+      },
+      "S+R": {
+        "precision": 0.8814,
+        "recall": 0.9924,
+        "f1": 0.9336,
+        "balanced_accuracy": 0.5064,
+        "healthy_false_alarm": 0.9796,
+        "n_windows": 4500,
+        "n_healthy": 540
+      },
+      "R_unseen_source": {
+        "precision": 0.8793,
+        "recall": 0.9899,
+        "f1": 0.9313,
+        "balanced_accuracy": 0.4968,
+        "healthy_false_alarm": 0.9963,
+        "n_windows": 4500,
+        "n_healthy": 540
+      },
+      "S+R_unseen_source": {
+        "precision": 0.88,
+        "recall": 1.0,
+        "f1": 0.9362,
+        "balanced_accuracy": 0.5,
+        "healthy_false_alarm": 1.0,
+        "n_windows": 4500,
+        "n_healthy": 540
+      }
+    },
+    "mendeley": {
+      "S": {
+        "precision": 0.9575,
+        "recall": 1.0,
+        "f1": 0.9783,
+        "balanced_accuracy": 0.5,
+        "healthy_false_alarm": 1.0,
+        "n_windows": 706,
+        "n_healthy": 30
+      },
+      "R": {
+        "precision": 0.9883,
+        "recall": 1.0,
+        "f1": 0.9941,
+        "balanced_accuracy": 0.8667,
+        "healthy_false_alarm": 0.2667,
+        "n_windows": 706,
+        "n_healthy": 30
+      },
+      "S+R": {
+        "precision": 0.9869,
+        "recall": 1.0,
+        "f1": 0.9934,
+        "balanced_accuracy": 0.85,
+        "healthy_false_alarm": 0.3,
+        "n_windows": 706,
+        "n_healthy": 30
+      },
+      "R_unseen_source": {
+        "precision": 0.9573,
+        "recall": 0.9941,
+        "f1": 0.9753,
+        "balanced_accuracy": 0.497,
+        "healthy_false_alarm": 1.0,
+        "n_windows": 706,
+        "n_healthy": 30
+      },
+      "S+R_unseen_source": {
+        "precision": 0.9574,
+        "recall": 0.9985,
+        "f1": 0.9776,
+        "balanced_accuracy": 0.4993,
+        "healthy_false_alarm": 1.0,
+        "n_windows": 706,
+        "n_healthy": 30
+      }
+    },
+    "nln": {
+      "S": {
+        "precision": 0.6394,
+        "recall": 1.0,
+        "f1": 0.78,
+        "balanced_accuracy": 0.5,
+        "healthy_false_alarm": 1.0,
+        "n_windows": 27552,
+        "n_healthy": 9936
+      },
+      "R": {
+        "precision": 0.6504,
+        "recall": 0.8767,
+        "f1": 0.7468,
+        "balanced_accuracy": 0.5206,
+        "healthy_false_alarm": 0.8354,
+        "n_windows": 27552,
+        "n_healthy": 9936
+      },
+      "S+R": {
+        "precision": 0.6518,
+        "recall": 0.8795,
+        "f1": 0.7487,
+        "balanced_accuracy": 0.5233,
+        "healthy_false_alarm": 0.8328,
+        "n_windows": 27552,
+        "n_healthy": 9936
+      },
+      "R_unseen_source": {
+        "precision": 0.6347,
+        "recall": 0.8933,
+        "f1": 0.7421,
+        "balanced_accuracy": 0.4909,
+        "healthy_false_alarm": 0.9115,
+        "n_windows": 27552,
+        "n_healthy": 9936
+      },
+      "S+R_unseen_source": {
+        "precision": 0.6394,
+        "recall": 1.0,
+        "f1": 0.78,
+        "balanced_accuracy": 0.5,
+        "healthy_false_alarm": 1.0,
+        "n_windows": 27552,
+        "n_healthy": 9936
+      }
+    }
+  },
+  "all": {
+    "kaist": {
+      "S": null,
+      "R": {
+        "precision": 0.9857,
+        "recall": 0.9043,
+        "f1": 0.9432,
+        "balanced_accuracy": 0.904,
+        "healthy_false_alarm": 0.0963,
+        "n_windows": 4500,
+        "n_healthy": 540
+      },
+      "R_unseen_source": {
+        "precision": 0.9626,
+        "recall": 0.9563,
+        "f1": 0.9595,
+        "balanced_accuracy": 0.842,
+        "healthy_false_alarm": 0.2722,
+        "n_windows": 4500,
+        "n_healthy": 540
+      }
+    },
+    "mathworks": {
+      "S": null,
+      "R": {
+        "precision": 0.9886,
+        "recall": 0.9987,
+        "f1": 0.9936,
+        "balanced_accuracy": 0.9473,
+        "healthy_false_alarm": 0.104,
+        "n_windows": 2500,
+        "n_healthy": 250
+      },
+      "R_unseen_source": {
+        "precision": 0.888,
+        "recall": 0.2538,
+        "f1": 0.3947,
+        "balanced_accuracy": 0.4829,
+        "healthy_false_alarm": 0.288,
+        "n_windows": 2500,
+        "n_healthy": 250
+      }
+    },
+    "mendeley": {
+      "S": null,
+      "R": {
+        "precision": 0.9868,
+        "recall": 0.9985,
+        "f1": 0.9926,
+        "balanced_accuracy": 0.8493,
+        "healthy_false_alarm": 0.3,
+        "n_windows": 706,
+        "n_healthy": 30
+      },
+      "R_unseen_source": {
+        "precision": 0.9568,
+        "recall": 0.9837,
+        "f1": 0.9701,
+        "balanced_accuracy": 0.4919,
+        "healthy_false_alarm": 1.0,
+        "n_windows": 706,
+        "n_healthy": 30
+      }
+    },
+    "nln": {
+      "S": null,
+      "R": {
+        "precision": 0.6559,
+        "recall": 0.8718,
+        "f1": 0.7486,
+        "balanced_accuracy": 0.5304,
+        "healthy_false_alarm": 0.8109,
+        "n_windows": 27552,
+        "n_healthy": 9936
+      },
+      "R_unseen_source": {
+        "precision": 0.6276,
+        "recall": 0.7591,
+        "f1": 0.6871,
+        "balanced_accuracy": 0.4802,
+        "healthy_false_alarm": 0.7987,
+        "n_windows": 27552,
+        "n_healthy": 9936
+      }
+    },
+    "skab": {
+      "S": null,
+      "R": {
+        "precision": 0.9148,
+        "recall": 0.6924,
+        "f1": 0.7882,
+        "balanced_accuracy": 0.8333,
+        "healthy_false_alarm": 0.0258,
+        "n_windows": 4665,
+        "n_healthy": 3332
+      },
+      "R_unseen_source": {
+        "precision": 0.352,
+        "recall": 0.4659,
+        "f1": 0.401,
+        "balanced_accuracy": 0.5614,
+        "healthy_false_alarm": 0.343,
+        "n_windows": 4665,
+        "n_healthy": 3332
+      }
+    },
+    "uci": {
+      "S": null,
+      "R": {
+        "precision": 0.9742,
+        "recall": 0.9895,
+        "f1": 0.9818,
+        "balanced_accuracy": 0.9842,
+        "healthy_false_alarm": 0.0212,
+        "n_windows": 13230,
+        "n_healthy": 7326
+      },
+      "R_unseen_source": {
+        "precision": 0.6024,
+        "recall": 0.9273,
+        "f1": 0.7304,
+        "balanced_accuracy": 0.7171,
+        "healthy_false_alarm": 0.4932,
+        "n_windows": 13230,
+        "n_healthy": 7326
+      }
+    }
+  },
+  "sources": {
+    "kaist": {
+      "windows": 4500,
+      "conditions": 45,
+      "anomalous_share": 0.88
+    },
+    "mathworks": {
+      "windows": 2500,
+      "conditions": 500,
+      "anomalous_share": 0.9
+    },
+    "mendeley": {
+      "windows": 706,
+      "conditions": 25,
+      "anomalous_share": 0.9575
+    },
+    "nln": {
+      "windows": 27552,
+      "conditions": 114,
+      "anomalous_share": 0.6394
+    },
+    "skab": {
+      "windows": 4665,
+      "conditions": 35,
+      "anomalous_share": 0.2857
+    },
+    "uci": {
+      "windows": 13230,
+      "conditions": 144,
+      "anomalous_share": 0.4463
+    }
+  }
+}

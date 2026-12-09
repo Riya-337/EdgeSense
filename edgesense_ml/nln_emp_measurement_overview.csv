@@ -1,0 +1,119 @@
+setup,failure,severity,speed_pct,rpm,pressure_bar,flow_m3h,comment
+motor 4,Healthy 1,,0.7,2070,1.1,85,Initial flow measurements inconsistent with remaining measurements.
+motor 4,Align angular,1,0.7,2070,1.1,95,0.1/100 mm. Initial flow measurements inconsistent with remaining measurements.
+motor 4,Align angular,2,0.7,2070,1.1,125,0.2/100 mm
+motor 4,Align angular,3,0.7,2070,1.1,125,0.3/100 mm
+motor 4,Align angular,4,0.7,2070,1.1,125,0.5/100 mm
+motor 4,Align angular,5,0.7,2070,1.1,125,1.1/100
+motor 4,Align parallel,1,0.7,2070,1.1,120,0.1 mm
+motor 4,Align parallel,2,0.7,2070,1.1,120,0.2 mm
+motor 4,Align parallel,3,0.7,2070,1.1,120,0.5 mm
+motor 4,Align parallel,4,0.7,2070,1.1,120,1.0 mm
+motor 4,Align combination,4,0.7,2070,1.1,125,1.0/100 mm angular + 1.0 mm parallel
+motor 4,Align combination,3,0.7,2070,1.1,120,0.5/100 mm angular + 0.5 mm parallel
+motor 4,Align combination,2,0.7,2070,1.1,125,0.2/100 mm angular + 0.2 mm parallel
+motor 4,Align combination,1,0.7,2070,1.1,130,0.1/100 mm angular + 0.1 mm parallel
+motor 4,Unbalance motor,1,0.7,2070,1.1,125,5g motor side
+motor 4,Unbalance motor,2,0.7,2070,1.1,125,10g motor side
+motor 4,Unbalance motor,3,0.7,2070,1.1,125,20g motor side
+motor 4,Unbalance motor,4,0.7,2070,1.1,125,30g motor side
+motor 4,Unbalance motor,5,0.7,2070,1.1,125,80g motor side
+motor 4,Unbalance motor,6,0.7,2070,1.1,125,120g motor side
+motor 4,Unbalance pump,1,0.7,2070,1.1,125,30g pump side
+motor 4,Unbalance pump,2,0.7,2070,1.1,125,60g pump side
+motor 4,Unbalance pump,3,0.7,2070,1.1,125,90g pump side
+motor 4,Coupling,1,0.7,2070,1.1,125,1 sided cut block
+motor 4,Coupling,2D,0.7,2070,1.1,125,2 sided cut block
+motor 4,Coupling,3,0.7,2070,1.1,125,"1 block with low severity cut, 5 blocks with high severity cut"
+motor 4,Coupling,2,0.7,2070,1.1,125,"1 sided cut block, higher severity"
+motor 4,Cavitation suction,1,0.7,2070,0.7,105,Logical change in pressure and flow. Noticed small  deviation in sound
+motor 4,Cavitation suction,2,0.7,2070,0.4,85,Logical change in pressure and flow. No measurements for vibration due to file corruption.
+motor 4,Cavitation suction,3,0.7,2070,0.1,55,Logical change in pressure and flow. Loud noise from pump
+motor 4,Cavitation suction,4,0.7,2085,0,25,"Logical change in pressure and flow. higher rotational speed, probably due to less resistance of the impeller."
+motor 4,Cavitation discharge,1,0.7,2075,1.3,90,"Quiet operation, Logical change in pressure and flow. higher rotational speed, probably due to less resistance of the impeller."
+motor 4,Cavitation discharge,2,0.7,2075,1.4,75,"Very quiet operation, Logical change in pressure and flow. higher rotational speed, probably due to less resistance of the impeller."
+motor 4,Cavitation discharge,3,0.7,2080,1.5,50,"Logical change in pressure and flow. higher rotational speed, probably due to less resistance of the impeller."
+motor 4,Cavitation discharge,4,0.7,2080,1.6,20,"Logical change in pressure and flow. higher rotational speed, probably due to less resistance of the impeller."
+motor 4,Cavitation discharge,5,0.7,2080,1.7,0,"Completely shut valve, Logical change in pressure and flow. higher rotational speed, probably due to less resistance of the impeller."
+motor 4,Bent shaft,,0.7,2070,1.1,125,No alignment report due to nature of the damage simulation
+motor 2 & 4,Healthy noise,,100%/70%,1480/2080,"1,4/1,1",530,"Motor-pump setup 3 at 100% rated speed, Motor-pump  setup 1 at 65% rated speed. Motor-pump setup 2 was running at 100% during this measurement. The flow is measured as the combined flow with all pumps running."
+motor 4,Healthy 2,,0.7,2070,1.1,120,
+motor 4,Healthy 3,,0.7,2070,1.1,125,
+motor 2,Healthy 1,,1,1480,1.5,120,All initial measured pressures seem slightly higher than later measurements. All initial measured flows are slightly lower than later measurements.
+motor 2,Healthy 1,,0.75,1110,0.8,100,"All initial measured pressures seem slightly higher than later measurements, this setting seems noisiest of the three speed settings, probably from valves discharge side of pump. Also resulting in a less stable measured pressure. All initial measured flows are slightly lower than later measurements."
+motor 2,Healthy 1,,0.5,740,0.2,65,All initial measured pressures seem slightly higher than later measurements. All initial measured flows are slightly lower than later measurements.
+motor 2,Impeller,1,1,1480,1.4,120,Balance report 1
+motor 2,Impeller,1,0.75,1110,0.8,100,Balance report 1
+motor 2,Impeller,1,0.5,740,0.2,55,Balance report 1
+motor 2,Impeller,2,1,1480,1.5,130,Balance report 2
+motor 2,Impeller,2,0.75,1110,0.7,90,Balance report 2
+motor 2,Impeller,2,0.5,740,0.2,45,Balance report 2
+motor 2,Impeller,3,1,1480,1.4,135,Balance report 3
+motor 2,Impeller,3,0.75,1110,0.8,105,"Balance report 3, seemingly less noise than previous cases."
+motor 2,Impeller,3,0.5,740,0.1,70,Balance report 3
+motor 2,Bearing BPFO,1,1,1480,1.4,140,"Damage positioned in the loaded zone, directly underneath the shaft."
+motor 2,Bearing BPFO,1,0.75,1110,0.8,105,"Damage positioned in the loaded zone, directly underneath the shaft."
+motor 2,Bearing BPFO,1,0.5,740,0.1,75,"Damage positioned in the loaded zone, directly underneath the shaft."
+motor 2,Bearing BPFO,2,1,1480,1.4,140,"Damage positioned with the two lines equal distance from middle underneath the shaft. Alignment unchanged from BPFO 1, but no report."
+motor 2,Bearing BPFO,2,0.75,1110,0.7,105,"Damage positioned with the two lines equal distance from middle underneath the shaft. Alignment unchanged from BPFO 1, but no report."
+motor 2,Bearing BPFO,2,0.5,740,0.1,70,"Damage positioned with the two lines equal distance from middle underneath the shaft. Alignment unchanged from BPFO 1, but no report."
+motor 2,Bearing BPFO,3,1,1480,1.4,140,Damage positioned with middle line directly underneath the shaft.
+motor 2,Bearing BPFO,3,0.75,1110,0.7,105,Damage positioned with middle line directly underneath the shaft.
+motor 2,Bearing BPFO,3,0.5,740,0.1,70,Damage positioned with middle line directly underneath the shaft.
+motor 2,Bearing BPFI,1,1,1480,1.4,140,1 damage line
+motor 2,Bearing BPFI,1,0.75,1110,0.8,105,1 damage line
+motor 2,Bearing BPFI,1,0.5,740,0.1,75,1 damage line
+motor 2,Bearing BPFI,2,1,1480,1.4,140,2 damage lines
+motor 2,Bearing BPFI,2,0.75,1110,0.8,105,2 damage lines
+motor 2,Bearing BPFI,2,0.5,740,0.1,70,2 damage lines
+motor 2,Bearing BPFI,3,1,1480,1.4,140,3 damage lines
+motor 2,Bearing BPFI,3,0.75,1110,0.7,105,3 damage lines
+motor 2,Bearing BPFI,3,0.5,740,0.1,70,3 damage lines. No measurement for vibration due to file corruption
+motor 2,Bearing contaminated,,1,1480,1.4,140,Running in for >30 minutes.
+motor 2,Bearing contaminated,,0.75,1110,0.7,105,
+motor 2,Bearing contaminated,,0.5,740,0.1,70,
+motor 2,Bearing BSF,,1,1480,1.4,145,slightly higher flow seems unrelated
+motor 2,Bearing BSF,,0.75,1110,0.7,105,
+motor 2,Bearing BSF,,0.5,740,0.1,70,
+motor 2,Soft foot,1,1,1480,1.4,140,"0,5 double sided applied"
+motor 2,Soft foot,1,0.75,1110,0.7,105,"0,5 double sided applied"
+motor 2,Soft foot,1,0.5,740,0.1,70,"0,5 double sided applied"
+motor 2,Soft foot,2,1,1480,1.4,140,1.0 double sided applied
+motor 2,Soft foot,2,0.75,1110,0.7,105,1.0 double sided applied
+motor 2,Soft foot,2,0.5,740,0.1,70,1.0 double sided applied
+motor 2,Loose foot motor,,1,1480,1.4,140,right driven-end foot
+motor 2,Loose foot motor,,0.75,1110,0.7,105,right driven-end foot
+motor 2,Loose foot motor,,0.5,740,0.1,70,right driven-end foot
+motor 2,Loose foot pump,,1,1480,1.4,140,left driven end foot
+motor 2,Loose foot pump,,0.75,1110,0.7,105,left driven end foot
+motor 2,Loose foot pump,,0.5,740,0.1,70,left driven end foot
+motor 2,Broken rotor bar,,1,1480,1.4,140,different motor
+motor 2,Broken rotor bar,,0.75,1110,0.7,105,different motor
+motor 2,Broken rotor bar,,0.5,740,0.1,70,different motor
+motor 2,New motor,,1,1480,1.4,140,"same motor as used for stator short damage simulation, however, without any short applied."
+motor 2,New motor,,0.75,1110,0.7,105,"same motor as used for stator short damage simulation, however, without any short applied."
+motor 2,New motor,,0.5,740,0.1,70,"same motor as used for stator short damage simulation, however, without any short applied."
+motor 2,Stator short,1,1,1480,1.4,140,approximately 25% short (analog dial)
+motor 2,Stator short,1,0.75,1110,0.7,105,approximately 25% short (analog dial)
+motor 2,Stator short,1,0.5,740,0.1,70,approximately 25% short (analog dial)
+motor 2,Stator short,2,1,1480,1.4,140,"approximately 50% short (analog dial), No measurements for current due to file corruption."
+motor 2,Stator short,2,0.75,1110,0.7,105,approximately 50% short (analog dial)
+motor 2,Stator short,2,0.5,740,0.1,70,approximately 50% short (analog dial)
+motor 2,Healthy 2,,1,1480,1.4,140,
+motor 2,Healthy 2,,0.75,1110,0.7,105,
+motor 2,Healthy 2,,0.5,740,0.1,70,
+motor 2 & 4,Healthy noise,,100%/70%,1480/2080,"1,4/1,1",530,"Motor-pump setup 3 at 100% rated speed, Motor-pump  setup 1 at 65% rated speed. The flow is measured as the combined flow with all pumps running."
+motor 2,Healthy noise,,0.75,1110,0.7,495,"Only motor 2 is measured, motor 4 is still on at 70%/2070 RPM and with 1,1 bar pressure."
+motor 2,Healthy noise,,0.5,740,0.1,455,"Only motor 2 is measured, motor 4 is still on at 70%/2070 RPM and with 1,1 bar pressure."
+motor 2,Healthy 3,,1,1480,1.4,135,
+motor 2,Healthy 3,,0.75,1110,0.7,100,
+motor 2,Healthy 3,,0.5,740,0.1,70,
+motor 2,Bearing pump,1,1,1480,1.4,140,"Noticed inner ring damage, alignment was validated, no alignment report saved"
+motor 2,Bearing pump,1,0.75,1110,0.7,105,"Noticed inner ring damage, alignment was validated, no alignment report saved"
+motor 2,Bearing pump,1,0.5,740,0.1,70,"Noticed inner ring damage, alignment was validated, no alignment report saved"
+motor 2,Bearing pump,2,1,1480,1.4,140,"Noticed inner ring damage, alignment was validated, no alignment report saved"
+motor 2,Bearing pump,2,0.75,1110,0.7,105,"Noticed inner ring damage, alignment was validated, no alignment report saved"
+motor 2,Bearing pump,2,0.5,740,0.1,70,"Noticed inner ring damage, alignment was validated, no alignment report saved. Bearing at driven end replaced to rule out damage in the driven end bearing inner ring. "
+motor 2,Bearing pump,3,1,1480,1.4,140,"Noticed inner ring damage, alignment was validated, no alignment report saved. Bearing at driven end replaced to rule out damage in the driven end bearing inner ring. "
+motor 2,Bearing pump,3,0.75,1110,0.7,105,"Noticed inner ring damage, alignment was validated, no alignment report saved. Bearing at driven end replaced to rule out damage in the driven end bearing inner ring. "
+motor 2,Bearing pump,3,0.5,740,0.1,70,"Noticed inner ring damage, alignment was validated, no alignment report saved. Bearing at driven end replaced to rule out damage in the driven end bearing inner ring. "

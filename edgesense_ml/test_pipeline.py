@@ -30,6 +30,17 @@ def test_features():
     assert np.isfinite(window_features(v, c, u)).all()
 
 
+def test_pole_pairs():
+    t = np.arange(20000) / 20000
+    cur = np.stack([np.sin(2 * np.pi * 50 * t + k * 2.094) for k in range(3)])
+    vib = np.tile(np.sin(2 * np.pi * 24.5 * t), (5, 1))       # 4-pole motor: shaft at ~half the 50 Hz supply
+    i_hz, i_h1 = FEATURE_NAMES.index("shaft_hz"), FEATURE_NAMES.index("vib_h1")
+    two, four = window_features(vib, cur, cur, pole_pairs=1), window_features(vib, cur, cur, pole_pairs=2)
+    assert abs(two[i_hz] - 49) < 0.5 and abs(four[i_hz] - 24.5) < 0.5
+    assert four[i_h1] > 0.9 > two[i_h1], "1x band must sit on the real shaft frequency"
+    assert np.allclose(window_features(vib, cur, cur), two), "default stays the 2-pole behaviour"
+
+
 def test_simulator_deterministic_and_loader_roundtrip():
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
