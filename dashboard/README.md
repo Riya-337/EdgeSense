@@ -1,13 +1,23 @@
 # EdgeSense Interactive Dashboard
 
-Single-page static dashboard (`index.html`, `app.js`, `style.css`) for inspecting the EdgeSense ML evaluations (`edgesense_ml/`) and hybrid edge-cloud routing rules (`edgecloud/`).
+FastAPI backend (`dashboard/server.py`, `dashboard/adapter.py`) and static frontend (`dashboard/index.html`, `dashboard/app.js`, `dashboard/style.css`) for inspecting the EdgeSense anomaly detection models and hybrid edge-cloud routing system.
+
+## Dependencies
+
+Install the Python dependencies required by the dashboard and ML pipeline:
+
+```bash
+pip install fastapi uvicorn numpy pandas scipy scikit-learn joblib pydantic python-multipart pytest httpx
+```
+
+*(Note: `model.joblib` and `model_real.joblib` were saved with `scikit-learn 1.8.0`. Loading under another version such as `1.9.1` emits a scikit-learn `InconsistentVersionWarning`; the server catches and surfaces the warning in the UI/API.)*
 
 ## Run
 
-Serve the repository root over HTTP (`file://` will not work because browsers block `fetch()` requests for relative JSON and CSV files over `file://`):
+Run from the repository root (`EdgeSense/`):
 
 ```bash
-python3 -m http.server 8000
+uvicorn dashboard.server:app --port 8000
 ```
 
 Then open:
@@ -16,23 +26,36 @@ Then open:
 http://localhost:8000/dashboard/
 ```
 
-## Data Sources Read at Runtime
+Do not open `dashboard/index.html` directly over `file://`; the frontend loads `/api/results` and interactive endpoints from the FastAPI server.
 
-The dashboard fetches the following files directly from `../edgesense_ml/` without copying them into `dashboard/`:
+### Optional Decision Engine Event Logging Hook
 
-- `report_real.json` (NLN-EMP real-data 96-feature Random Forest evaluation)
-- `report.json` (simulated 21-feature Random Forest evaluation, tagged `SIMULATED`)
-- `report_base15.json` (simulated 15-feature baseline timing & evaluation)
-- `report_no_hum_aug.json` (simulated ablation without mains-harmonic hum augmentation)
-- `report_robustness.json` (fresh simulated stress test including OOD hum scenarios)
-- `report_comparison.json` (synthetic-trained `S`, real-trained `R`, and mixed `S+R` models scored on identical real test windows across `nln`, `kaist`, `mendeley`, `skab`, `uci`, and `mathworks`)
-- `sample_predictions.csv` (40 held-out simulated windows)
-- `nln_emp_measurement_overview.csv` (operating-point reference metadata filter)
-- `nln_emp_index.json` (NLN-EMP archive layout facts; URL is intentionally omitted)
+To import live/replay events from `edgecloud/decision_engine.py` into the dashboard's SQLite `events` table (`source = "engine"`), set `EDGESENSE_EVENT_LOG` to a JSONL file path for both the engine and the dashboard server:
 
-## Notes
+```bash
+export EDGESENSE_EVENT_LOG=dashboard/data/engine_events.jsonl
+```
 
-- **Simulated vs Real separation:** Simulated results (`simulate_dataset.py`) are not measurements of a real pump and are always tagged `SIMULATED`.
-- **Deployed model status:** `edgesense_ml/model.joblib` (copied into `edgecloud/Dockerfile`) is simulated-trained and scores `0.500` balanced accuracy on real NLN-EMP data.
-- **Endpoints & secrets:** Cloud and edge endpoints are referenced only as `configured via CLOUD_URL / LOCAL_EDGE_URL`. No credentials, keys, IP addresses, or SSH details are loaded or displayed.
-- **No build step:** Uses vanilla HTML/CSS/JS with Chart.js `4.4.7` from jsDelivr CDN and system fonts, supporting light and dark system themes.
+SQLite persistence is created automatically at `dashboard/data/edgesense.db` on first run (`dashboard/data/` is listed in `.gitignore`).
+
+## Run Tests
+
+Run the dashboard smoke tests and existing `edgecloud` tests from the repository root:
+
+```bash
+pytest dashboard/test_server.py -v
+python -m unittest discover -s edgecloud -p "test_*.py" -v
+```
+
+## Artifact Requirements & Size Notes
+
+The backend loads the following server-side artifacts from `edgesense_ml/` (never copied into `dashboard/` and never returned directly by any API endpoint):
+
+| Artifact | Size | Required for |
+|---|---|---|
+| `edgesense_ml/model.joblib` | 15.01 MB | Simulated 21-feature predictions (`/api/predict`, `/api/compare`, `/api/replay`) |
+| `edgesense_ml/model_real.joblib` | 16.15 MB | Real NLN-EMP 96-feature predictions and healthy baseline normalisation (if absent, real-model panels show `"model not available"`) |
+| `edgesense_ml/simulated_features.csv` | 9.64 MB | Server-side healthy baseline (`label == 0` median/IQR) for the `"Why flagged?"` synthetic z-score chart |
+| `edgesense_ml/report*.json`, `comparison.md`, `sample_predictions.csv`, `nln_emp_measurement_overview.csv`, `nln_emp_index.json` | < 1 MB total | Evaluation charts, tables, and archive facts (`/api/results`) |
+
+**Git size note:** `model.joblib` (15.01 MB), `model_real.joblib` (16.15 MB), and `simulated_features.csv` (9.64 MB) are already tracked in this repository (`~40.8 MB` combined), while `edgesense_ml/data/` (ignored by `edgesense_ml/.gitignore`) and `dashboard/data/` (ignored by `.gitignore`) are excluded from Git. Do not commit newly generated large model or feature tables without confirmation.

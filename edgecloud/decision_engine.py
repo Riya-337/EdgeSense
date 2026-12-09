@@ -77,6 +77,19 @@ class EdgeSenseDecisionEngine:
         }
 
     @staticmethod
+    def _log_event(event: dict[str, Any]) -> None:
+        log_path = os.getenv("EDGESENSE_EVENT_LOG")
+        if not log_path:
+            return
+        try:
+            path = Path(log_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(event, allow_nan=False) + "\n")
+        except Exception:
+            pass
+
+    @staticmethod
     def _attach_event(
         prediction: dict[str, Any],
         sensor_payload: dict[str, Any],
@@ -85,7 +98,7 @@ class EdgeSenseDecisionEngine:
         routing_decision: str,
         routing_reason: str,
     ) -> dict[str, Any]:
-        prediction["event"] = EdgeSenseDecisionEngine.prediction_event(
+        event = EdgeSenseDecisionEngine.prediction_event(
             sensor_payload,
             prediction,
             cloud_latency_ms,
@@ -93,6 +106,8 @@ class EdgeSenseDecisionEngine:
             routing_decision,
             routing_reason,
         )
+        prediction["event"] = event
+        EdgeSenseDecisionEngine._log_event(event)
         return prediction
 
     def process_telemetry(self, sensor_payload: dict[str, Any]) -> dict[str, Any]:
