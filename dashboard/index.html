@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EdgeSense: Pump Anomaly Detection</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <!-- 1. Header and status banner -->
+  <header class="site-header" id="sec-header">
+    <div class="container header-top">
+      <div class="title-block">
+        <h1>EdgeSense: Pump Anomaly Detection</h1>
+        <p class="subtitle">
+          Hybrid edge-cloud Random Forest anomaly classifier (<code>0</code> normal / <code>1</code> anomalous) for 1-second 20 kHz centrifugal-pump windows (5 accelerometers, 3-phase current, 3-phase voltage).
+        </p>
+      </div>
+      <div class="theme-control" role="group" aria-label="Color theme">
+        <span class="theme-label">Theme</span>
+        <button type="button" class="btn-chip active" data-theme-choice="system" aria-pressed="true">System</button>
+        <button type="button" class="btn-chip" data-theme-choice="light" aria-pressed="false">Light</button>
+        <button type="button" class="btn-chip" data-theme-choice="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+
+    <div class="container status-banners">
+      <div class="banner banner-sim" role="note" aria-label="Simulated data disclaimer">
+        <span class="badge badge-sim">SIMULATED DISCLAIMER</span>
+        <span>
+          Simulated results (<code>simulate_dataset.py</code>) are <strong>NOT</strong> measurements of a real pump. Every simulated figure carries a <code>SIMULATED</code> tag. The word &ldquo;real&rdquo; describes only NLN-EMP (Bruinsma et al., <em>Data in Brief</em> 2024) and the other public real sources in <code>README_REAL_DATA.md</code>.
+        </span>
+      </div>
+      <div class="banner banner-warn" role="status" aria-label="Deployed model status">
+        <span class="badge badge-warn">DEPLOYED STATUS</span>
+        <span>
+          Deployed model: simulated-trained (<code>edgesense_ml/model.joblib</code>, copied by <code>edgecloud/Dockerfile</code>). <strong>Does not transfer to real data</strong> (see comparison: 0.500 balanced accuracy and 100.0% healthy false alarm on NLN-EMP).
+        </span>
+      </div>
+    </div>
+
+    <nav class="section-nav" aria-label="Dashboard sections">
+      <div class="container nav-scroll">
+        <a href="#sec-kpis">KPIs</a>
+        <a href="#sec-transfer">Transfer</a>
+        <a href="#sec-heatmap">Cross-Source</a>
+        <a href="#sec-recall-fault">Fault Recall</a>
+        <a href="#sec-healthy-fa">Healthy Sessions</a>
+        <a href="#sec-threshold">Threshold</a>
+        <a href="#sec-robustness">Robustness</a>
+        <a href="#sec-hum">Hum Trade-off</a>
+        <a href="#sec-features">Features</a>
+        <a href="#sec-routing">Routing</a>
+        <a href="#sec-latency">Latency</a>
+        <a href="#sec-schema">Event Schema</a>
+        <a href="#sec-samples">Predictions</a>
+        <a href="#sec-limits">Known Limits</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main-content" class="container main-grid">
+
+    <!-- 2. Headline KPIs, split into two groups -->
+    <section id="sec-kpis" class="panel span-full" aria-labelledby="h-kpis">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-kpis">Headline KPIs</h2>
+          <p class="panel-desc">Real-data evaluation and simulated-data evaluation are kept strictly separate.</p>
+        </div>
+      </div>
+
+      <div class="kpi-groups">
+        <!-- Real NLN-EMP group -->
+        <div class="kpi-group kpi-group-real" id="kpi-real-container">
+          <div class="group-header">
+            <h3>Real NLN-EMP Model</h3>
+            <span class="badge badge-real">REAL DATA &middot; 96 features</span>
+          </div>
+          <p class="group-meta" id="kpi-real-meta">Source: <code>report_real.json</code> &middot; GroupKFold(5) by condition</p>
+          <div class="kpi-grid" id="kpi-real-grid">
+            <div class="panel-placeholder">Loading <code>report_real.json</code>&hellip;</div>
+          </div>
+          <!-- NLN-EMP Dataset facts & operating point filter -->
+          <div class="sub-panels-row">
+            <div class="sub-box" id="nln-index-facts">
+              <h4>NLN-EMP Archive Layout Facts <span class="badge badge-real">REAL DATASET</span></h4>
+              <div class="sub-box-body" id="nln-index-body">Loading <code>nln_emp_index.json</code>&hellip;</div>
+            </div>
+            <div class="sub-box" id="nln-overview-box">
+              <h4>NLN-EMP Operating Points Filter <span class="badge badge-neutral">Reference metadata only</span></h4>
+              <div class="overview-controls">
+                <label>
+                  Setup
+                  <select id="overview-setup-filter" aria-label="Filter operating points by motor setup">
+                    <option value="all">All setups</option>
+                  </select>
+                </label>
+                <label>
+                  Condition
+                  <select id="overview-condition-filter" aria-label="Filter operating points by condition">
+                    <option value="all">All conditions</option>
+                  </select>
+                </label>
+              </div>
+              <div class="overview-summary" id="nln-overview-summary">Loading <code>nln_emp_measurement_overview.csv</code>&hellip;</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Simulated group -->
+        <div class="kpi-group kpi-group-sim" id="kpi-sim-container">
+          <div class="group-header">
+            <h3>Simulated Model (Deployed Artifact)</h3>
+            <span class="badge badge-sim">SIMULATED &middot; 21 features</span>
+          </div>
+          <p class="group-meta" id="kpi-sim-meta">Source: <code>report.json</code> &middot; NOT measurements of a real pump</p>
+          <div class="kpi-grid" id="kpi-sim-grid">
+            <div class="panel-placeholder">Loading <code>report.json</code>&hellip;</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Real vs simulated transfer -->
+    <section id="sec-transfer" class="panel" aria-labelledby="h-transfer">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-transfer">Real vs Simulated Transfer (NLN-EMP)</h2>
+          <p class="panel-desc">
+            21 shared features from <code>features.py</code> scored on the same 27,552 real NLN-EMP windows (<code>report_comparison.json</code> &rarr; <code>full.nln</code>).
+          </p>
+        </div>
+        <div class="badges-row">
+          <span class="badge badge-sim">S: SIMULATED-TRAINED</span>
+          <span class="badge badge-real">R: REAL-TRAINED</span>
+          <span class="badge badge-neutral">S+R: MIXED</span>
+        </div>
+      </div>
+      <div class="chart-wrap" id="transfer-chart-wrap">
+        <canvas id="chart-transfer" aria-label="Real vs simulated transfer on NLN-EMP grouped bar chart"></canvas>
+      </div>
+      <p class="chart-caption" id="transfer-caption">
+        S scores 0.50 balanced accuracy on real data (100.0% fault recall, 100.0% healthy false alarm), so it does not transfer.
+      </p>
+    </section>
+
+    <!-- 6. False alarms by healthy variant (kept in grid flow, section 4 & 5 follow in order below—wait: let's keep exact DOM order 1..16!) -->
+    <!-- Let's strictly preserve exact DOM order 1..16 as requested! -->
+
+    <!-- 4. Cross-source heatmap -->
+    <section id="sec-heatmap" class="panel span-full" aria-labelledby="h-heatmap">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-heatmap">Cross-Source Balanced Accuracy Heatmap</h2>
+          <p class="panel-desc">
+            All real test sources from <code>report_comparison.json</code> (<code>core</code>: 14 vibration features 0&ndash;1 kHz; <code>all</code>: core + process features).
+            <button type="button" class="metric-tip" data-tip="Balanced accuracy = (fault recall + 1 - healthy false-alarm rate) / 2. It is the headline metric because F1 looks high whenever most windows are faults.">Why balanced accuracy?</button>
+          </p>
+        </div>
+        <div class="toggle-group" role="group" aria-label="Cross-source feature set view">
+          <button type="button" class="btn-chip active" data-heatmap-mode="both" aria-pressed="true">Core + All</button>
+          <button type="button" class="btn-chip" data-heatmap-mode="core" aria-pressed="false">Core (14 vib)</button>
+          <button type="button" class="btn-chip" data-heatmap-mode="all" aria-pressed="false">All (core + process)</button>
+        </div>
+      </div>
+      <div id="heatmap-container" class="heatmap-container">
+        <div class="panel-placeholder">Loading <code>report_comparison.json</code>&hellip;</div>
+      </div>
+      <p class="chart-caption">
+        Read across rows: Balanced accuracy (0&ndash;1, higher is better). F1 looks artificially high when most windows are faults (e.g., Mendeley is 95.8% faults, where flagging every window gives F1 = 0.978 but balanced accuracy = 0.500). Cells marked <code>n/a</code> have no simulated process data or were not applicable.
+      </p>
+    </section>
+
+    <!-- 5. Real-model recall by fault -->
+    <section id="sec-recall-fault" class="panel" aria-labelledby="h-recall-fault">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-recall-fault">Fault Recall by Family</h2>
+          <p class="panel-desc" id="recall-fault-desc">
+            Real NLN-EMP model (<code>report_real.json</code>) recall per fault family with 0.900 reference line.
+          </p>
+        </div>
+        <div class="toggle-group" role="group" aria-label="Fault recall dataset selector">
+          <button type="button" class="btn-chip active" data-recall-source="real" aria-pressed="true">Real NLN-EMP</button>
+          <button type="button" class="btn-chip" data-recall-source="sim" aria-pressed="false">SIMULATED (unseen CV)</button>
+        </div>
+      </div>
+      <div class="status-inline" id="recall-fault-badge-bar">
+        <span class="badge badge-real">REAL DATA &middot; report_real.json</span>
+      </div>
+      <div class="chart-wrap chart-wrap-tall" id="recall-fault-chart-wrap">
+        <canvas id="chart-recall-fault" aria-label="Fault recall by family horizontal bar chart"></canvas>
+      </div>
+      <p class="chart-caption" id="recall-fault-caption">
+        On real NLN-EMP data, 18 of 20 fault families exceed the 0.900 reference line; stator short (0.359) and align angular (0.753) are the weakest faults.
+      </p>
+    </section>
+
+    <!-- 6. False alarms by healthy variant -->
+    <section id="sec-healthy-fa" class="panel" aria-labelledby="h-healthy-fa">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-healthy-fa">False Alarms by Healthy Variant (Real NLN-EMP)</h2>
+          <p class="panel-desc">
+            Share of healthy windows flagged anomalous per healthy session in <code>report_real.json</code>.
+            <button type="button" class="metric-tip" data-tip="Healthy recordings from different sessions differ from one another (NLN-EMP re-assembled the rig between measurements), so session changes look like faults.">Session effect?</button>
+          </p>
+        </div>
+        <span class="badge badge-real">REAL DATA</span>
+      </div>
+      <div class="chart-wrap" id="healthy-fa-chart-wrap">
+        <canvas id="chart-healthy-fa" aria-label="False alarm rate by healthy variant bar chart"></canvas>
+      </div>
+      <p class="chart-caption">
+        Healthy recordings from different sessions differ from one another, so session changes look like faults (healthy 1: 95.5% false alarms, new motor: 84.3%, healthy 2: 17.7%).
+      </p>
+    </section>
+
+    <!-- 7. Threshold trade-off -->
+    <section id="sec-threshold" class="panel" aria-labelledby="h-threshold">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-threshold">Threshold Trade-off (Real NLN-EMP)</h2>
+          <p class="panel-desc">
+            Two discrete operating points reported in <code>report_real.json</code>. No ROC curve is drawn because curve points are not in the files.
+          </p>
+        </div>
+        <span class="badge badge-real">REAL DATA</span>
+      </div>
+      <div class="threshold-summary" id="threshold-summary">
+        <div class="panel-placeholder">Loading <code>report_real.json</code>&hellip;</div>
+      </div>
+      <div class="chart-wrap" id="threshold-chart-wrap">
+        <canvas id="chart-threshold" aria-label="Threshold operating points comparison chart"></canvas>
+      </div>
+      <p class="chart-caption">
+        Raising the decision threshold from 0.500 to 0.6375 reduces healthy false alarms from 50.7% to 29.8% while keeping fault recall at 90.0%. Threshold-free ROC AUC is 0.8712.
+      </p>
+    </section>
+
+    <!-- 8. Robustness stress test -->
+    <section id="sec-robustness" class="panel" aria-labelledby="h-robustness">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-robustness">Robustness Stress Test (<code>SIMULATED</code>)</h2>
+          <p class="panel-desc">
+            600 fresh simulated windows per scenario (<code>report_robustness.json</code>, <code>model.joblib</code>). Out-of-distribution (<code>ood_*</code>) scenarios are separated below.
+          </p>
+        </div>
+        <span class="badge badge-sim">SIMULATED</span>
+      </div>
+      <div class="robustness-split" id="robustness-container">
+        <div class="chart-wrap" id="robustness-inrange-wrap">
+          <canvas id="chart-robustness-inrange" aria-label="In-distribution simulated robustness scenarios chart"></canvas>
+        </div>
+        <div class="ood-box" id="robustness-ood-box">
+          <div class="ood-header">
+            <span class="badge badge-warn">Documented limit, not a pass/fail target</span>
+            <span class="badge badge-sim">SIMULATED OOD</span>
+          </div>
+          <p class="ood-note">
+            60/120/180 Hz mains hum, 2&times; louder (outside training distribution of 50/100/150/200 Hz).
+          </p>
+          <div class="chart-wrap chart-wrap-short" id="robustness-ood-wrap">
+            <canvas id="chart-robustness-ood" aria-label="Out-of-distribution simulated robustness scenarios chart"></canvas>
+          </div>
+        </div>
+      </div>
+      <p class="chart-caption">
+        In-range simulated hum raises healthy false alarms from 1.0% to 7.7%; unseen 60 Hz OOD hum triggers 86.2% false alarms (documented limit, not a pass/fail target).
+      </p>
+    </section>
+
+    <!-- 9. Hum trade-off -->
+    <section id="sec-hum" class="panel" aria-labelledby="h-hum">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-hum">Mains-Harmonic Hum Augmentation Trade-off (<code>SIMULATED</code>)</h2>
+          <p class="panel-desc">
+            Unseen-conditions CV comparison between <code>report.json</code> (25% hum aug) and <code>report_no_hum_aug.json</code> (no hum aug).
+          </p>
+        </div>
+        <span class="badge badge-sim">SIMULATED</span>
+      </div>
+      <div class="chart-wrap" id="hum-chart-wrap">
+        <canvas id="chart-hum" aria-label="Hum augmentation trade-off bar chart"></canvas>
+      </div>
+      <div class="tradeoff-callout" id="hum-callout">
+        <div>
+          <strong>Benefit of hum augmentation:</strong> Healthy noisy environment false alarms drop from <strong>99.9%</strong> to <strong>21.1%</strong>.
+        </div>
+        <div>
+          <strong>Cost of hum augmentation:</strong> Mild faults are masked &mdash; Bearing grease contamination recall drops from <strong>53.3%</strong> to <strong>16.0%</strong> (and Broken rotor bar from <strong>100.0%</strong> to <strong>75.7%</strong>).
+        </div>
+      </div>
+      <p class="chart-caption">
+        Training with 50/100/150/200 Hz hum cuts noisy-environment false alarms by 78.8 percentage points, at the cost of lower recall on mild faults.
+      </p>
+    </section>
+
+    <!-- 10. Feature importance -->
+    <section id="sec-features" class="panel span-full" aria-labelledby="h-features">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-features">Feature Importance &amp; Feature Groups</h2>
+          <p class="panel-desc" id="features-desc">
+            Inspect the 96 features of the real-data NLN-EMP model or the 21 features of the simulated model, coloured by signal group.
+          </p>
+        </div>
+        <div class="toggle-group" role="group" aria-label="Feature importance model selector">
+          <button type="button" class="btn-chip active" data-feat-source="real" aria-pressed="true">Real-data model (96 features)</button>
+          <button type="button" class="btn-chip" data-feat-source="sim" aria-pressed="false">SIMULATED model (21 features)</button>
+        </div>
+      </div>
+
+      <div class="legend-row" aria-label="Feature type colour legend">
+        <span class="legend-item"><i class="swatch sw-vib"></i>vibration (base 10)</span>
+        <span class="legend-item"><i class="swatch sw-cur"></i>current (4)</span>
+        <span class="legend-item"><i class="swatch sw-volt"></i>voltage (1)</span>
+        <span class="legend-item"><i class="swatch sw-ext"></i>extended (6)</span>
+        <span class="legend-item"><i class="swatch sw-ch"></i>per-channel ch1&ndash;ch5 (75)</span>
+      </div>
+
+      <div id="features-view-container">
+        <div class="panel-placeholder">Loading feature definitions&hellip;</div>
+      </div>
+      <p class="chart-caption" id="features-caption">
+        In the real-data model (<code>report_real.json</code>, 96 features), feature importance scores are not reported in the JSON; switch to the SIMULATED 21-feature view to inspect Gini importances from <code>report.json</code>.
+      </p>
+    </section>
+
+    <!-- 11. Edge-cloud routing rules -->
+    <section id="sec-routing" class="panel" aria-labelledby="h-routing">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-routing">Edge-Cloud Routing Rules</h2>
+          <p class="panel-desc">
+            Implemented in <code>edgecloud/decision_engine.py</code>. Endpoints are configured via <code>CLOUD_URL</code> / <code>LOCAL_EDGE_URL</code>.
+          </p>
+        </div>
+        <span class="badge badge-neutral">edgecloud/decision_engine.py</span>
+      </div>
+
+      <div class="constants-grid" aria-label="Routing constants">
+        <div class="const-card">
+          <span class="const-label">Emergency <code>vib_peak</code></span>
+          <span class="const-val">9.0 g</span>
+        </div>
+        <div class="const-card">
+          <span class="const-label">Cloud latency limit</span>
+          <span class="const-val">100.0 ms</span>
+        </div>
+        <div class="const-card">
+          <span class="const-label">Probe timeout</span>
+          <span class="const-val">0.5 s</span>
+        </div>
+        <div class="const-card">
+          <span class="const-label">Cloud POST timeout</span>
+          <span class="const-val">0.8 s</span>
+        </div>
+        <div class="const-card">
+          <span class="const-label">Edge POST timeout</span>
+          <span class="const-val">1.0 s</span>
+        </div>
+        <div class="const-card">
+          <span class="const-label">Unreachable sentinel</span>
+          <span class="const-val">9999 ms</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table routing-table">
+          <thead>
+            <tr>
+              <th>Priority</th>
+              <th>Condition</th>
+              <th>Target</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-rule-id="emergency">
+              <td>1</td>
+              <td><code>vib_peak &ge; 9.0 g</code></td>
+              <td><code>LOCAL_EDGE</code> (0 ms WAN lag)</td>
+              <td><span class="badge badge-ok">Implemented</span></td>
+            </tr>
+            <tr data-rule-id="degraded">
+              <td>2</td>
+              <td><code>cloud_latency_ms &ge; 9999</code> or <code>&gt; 100.0 ms</code></td>
+              <td><code>LOCAL_EDGE</code></td>
+              <td><span class="badge badge-ok">Implemented</span></td>
+            </tr>
+            <tr data-rule-id="default">
+              <td>3</td>
+              <td><code>vib_peak &lt; 9.0 g</code> and <code>cloud_latency_ms &le; 100.0 ms</code></td>
+              <td><code>AZURE_CLOUD</code></td>
+              <td><span class="badge badge-ok">Implemented</span></td>
+            </tr>
+            <tr data-rule-id="fallback">
+              <td>4</td>
+              <td><code>AZURE_CLOUD</code> POST fails / times out (&gt; 0.8 s)</td>
+              <td><code>LOCAL_EDGE_FALLBACK</code></td>
+              <td><span class="badge badge-ok">Implemented</span></td>
+            </tr>
+            <tr class="row-unimplemented" data-rule-id="cpu-unimpl">
+              <td>&mdash;</td>
+              <td>Laptop CPU &gt; 80% &rarr; cloud (<code>readme_md.md</code>)</td>
+              <td><code>AZURE_CLOUD</code></td>
+              <td><span class="badge badge-muted">documented, not implemented</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="routing-sim" aria-label="Interactive routing rule evaluator">
+        <h3>Interactive Rule Check</h3>
+        <div class="routing-inputs">
+          <label>
+            <code>vib_peak</code> (g): <strong id="sim-vib-val">1.5</strong>
+            <input type="range" id="sim-vib" min="0" max="12" step="0.5" value="1.5">
+          </label>
+          <label>
+            <code>cloud_latency_ms</code> (ms): <strong id="sim-lat-val">45</strong>
+            <input type="range" id="sim-lat" min="5" max="250" step="5" value="45">
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="sim-probe-fail"> Probe unreachable (sentinel 9999 ms &rarr; <code>null</code>)
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="sim-cloud-fail"> Cloud POST fails (&gt; 0.8 s)
+          </label>
+        </div>
+        <div class="routing-result" id="routing-sim-result" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- 12. Latency budget -->
+    <section id="sec-latency" class="panel" aria-labelledby="h-latency">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-latency">Latency Budget &amp; Container Limits</h2>
+          <p class="panel-desc">
+            Model-only inference from JSON reports, author's laptop timings from <code>README.md</code>, and edge limits from <code>docker-compose.yml</code>.
+          </p>
+        </div>
+        <span class="badge badge-warn">author's laptop, not the edge device</span>
+      </div>
+
+      <div class="latency-cards" id="latency-cards">
+        <div class="panel-placeholder">Loading timing figures&hellip;</div>
+      </div>
+
+      <div class="chart-wrap chart-wrap-short" id="latency-chart-wrap">
+        <canvas id="chart-latency" aria-label="Latency budget horizontal stacked bar chart"></canvas>
+      </div>
+
+      <div class="limits-box">
+        <div><strong>Edge container limits (<code>edgecloud/docker-compose.yml</code>):</strong> <code>0.50 CPU</code>, <code>512 MB</code> memory.</div>
+        <div><strong>Note:</strong> Edge figures must be measured inside the container (<code>bench_features.py</code>); the laptop timings above (~6.7 ms / ~7.4 ms extraction, ~21 ms full predict) are from the author's laptop, not the edge device.</div>
+      </div>
+      <p class="chart-caption">
+        Model-only inference takes 13.96 ms (21 features) vs 14.41 ms (15 features) on the author's laptop; full predict (~21 ms) sits well below the 100.0 ms cloud latency threshold, pending in-container measurement.
+      </p>
+    </section>
+
+    <!-- 13. Decision-event schema -->
+    <section id="sec-schema" class="panel span-full" aria-labelledby="h-schema">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-schema">Decision-Event Schema</h2>
+          <p class="panel-desc">
+            Output JSON event emitted per 1-second window by <code>EdgeSenseDecisionEngine.prediction_event</code> (<code>edgecloud/readme_md.md</code> &amp; <code>decision_engine.py</code>).
+          </p>
+        </div>
+        <div class="toggle-group" role="group" aria-label="Event payload mode">
+          <button type="button" class="btn-chip active" data-schema-mode="synthetic" aria-pressed="true">Synthetic replay event</button>
+          <button type="button" class="btn-chip" data-schema-mode="real" aria-pressed="false">Real sensor event</button>
+        </div>
+      </div>
+
+      <details class="collapsible" open>
+        <summary>Example JSON event (<span id="schema-mode-label">synthetic replay &mdash; includes ground_truth</span>)</summary>
+        <pre class="code-block" id="schema-json-pre"></pre>
+      </details>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>timestamp</code></td><td>string (ISO 8601 UTC)</td><td>UTC timestamp when the decision event was emitted.</td></tr>
+            <tr><td><code>features</code></td><td>object (21 floats)</td><td>The 21 named window features sent to the ML service.</td></tr>
+            <tr><td><code>anomaly_detected</code></td><td>boolean</td><td><code>true</code> when <code>anomaly_probability &ge; 0.5</code>.</td></tr>
+            <tr><td><code>anomaly_probability</code></td><td>number (0&ndash;1)</td><td>Uncalibrated Random Forest <code>P(anomaly)</code> (not a severity).</td></tr>
+            <tr><td><code>processing_location</code></td><td>string</td><td>Service location that executed inference (<code>AZURE_CLOUD</code>, <code>LOCAL_EDGE</code>, or <code>ERROR</code>).</td></tr>
+            <tr><td><code>cloud_latency_ms</code></td><td>number | null</td><td>Measured cloud health-probe time in ms; <code>null</code> when the probe fails (the internal <code>9999</code> sentinel is never reported).</td></tr>
+            <tr><td><code>inference_time_ms</code></td><td>number</td><td>Model inference time inside the ML service in ms.</td></tr>
+            <tr><td><code>total_round_trip_time_ms</code></td><td>number</td><td>End-to-end execution round-trip time measured by the decision engine in ms.</td></tr>
+            <tr><td><code>routing_decision</code></td><td>string</td><td><code>AZURE_CLOUD</code>, <code>LOCAL_EDGE</code>, or <code>LOCAL_EDGE_FALLBACK</code>.</td></tr>
+            <tr><td><code>routing_reason</code></td><td>string</td><td>Human-readable trigger explanation (emergency, network degraded, default, or fallback).</td></tr>
+            <tr><td><code>data_source</code></td><td>string</td><td><code>"synthetic"</code> or <code>"real"</code>.</td></tr>
+            <tr><td><code>ground_truth</code></td><td>object | null</td><td><strong>Present only for synthetic rows</strong> (<code>label</code>, <code>fault</code>, <code>severity</code>, <code>speed</code>, <code>condition</code>, <code>hum</code>); <code>null</code> for real data.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 14. Sample predictions -->
+    <section id="sec-samples" class="panel span-full" aria-labelledby="h-samples">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-samples">SIMULATED Held-Out Windows (<code>sample_predictions.csv</code>)</h2>
+          <p class="panel-desc">
+            40 random windows from held-out simulated conditions (scored by the evaluation model, not <code>model.joblib</code>).
+          </p>
+        </div>
+        <span class="badge badge-sim">SIMULATED HELD-OUT WINDOWS</span>
+      </div>
+
+      <div class="samples-toolbar">
+        <div class="samples-stats" id="samples-stats">Loading <code>sample_predictions.csv</code>&hellip;</div>
+        <div class="samples-filters">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="filter-errors-only"> Errors only (FP / FN)
+          </label>
+          <label>
+            Search condition:
+            <input type="search" id="filter-sample-search" placeholder="e.g. Healthy, Cavitation">
+          </label>
+        </div>
+      </div>
+
+      <div class="table-wrap" id="samples-table-wrap">
+        <table class="data-table sortable-table" id="samples-table">
+          <thead>
+            <tr>
+              <th><button type="button" class="sort-btn" data-sort-col="idx">#</button></th>
+              <th><button type="button" class="sort-btn" data-sort-col="condition">Condition</button></th>
+              <th><button type="button" class="sort-btn" data-sort-col="label">True Label</button></th>
+              <th><button type="button" class="sort-btn" data-sort-col="pred">Predicted</button></th>
+              <th><button type="button" class="sort-btn" data-sort-col="status">Outcome</button></th>
+              <th><button type="button" class="sort-btn" data-sort-col="p_anomaly">P(anomaly) &amp; 0.5 threshold</button></th>
+            </tr>
+          </thead>
+          <tbody id="samples-tbody">
+            <tr><td colspan="6" class="panel-placeholder">Loading <code>sample_predictions.csv</code>&hellip;</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 15. Known limits -->
+    <section id="sec-limits" class="panel span-full" aria-labelledby="h-limits">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-limits">Known Limits &amp; Weaknesses</h2>
+          <p class="panel-desc">
+            Compiled directly from <code>edgesense_ml/README.md</code> (&ldquo;Known weaknesses&rdquo;), <code>README_REAL_DATA.md</code> (&ldquo;Known limits&rdquo;), and <code>edgecloud/decision_engine.py</code>.
+          </p>
+        </div>
+      </div>
+
+      <details class="collapsible" open>
+        <summary>Expand / collapse documented weaknesses and data limits (10 items)</summary>
+        <div class="limits-grid">
+          <article class="limit-card">
+            <h3>1. Deployed model is simulated-trained</h3>
+            <p><code>edgesense_ml/model.joblib</code> (copied by <code>edgecloud/Dockerfile</code>) was trained on simulated data. On real NLN-EMP windows it scores <strong>0.500</strong> balanced accuracy (100.0% healthy false alarm) and does not transfer.</p>
+          </article>
+          <article class="limit-card">
+            <h3>2. Uncalibrated probabilities</h3>
+            <p><code>confidence</code> is the Random Forest's uncalibrated <code>P(anomaly)</code>, not a severity score or calibrated probability. Furthermore, the simulator was written by the same author as the 21 features (shared bearing-ratio assumptions), making simulated scores optimistic.</p>
+          </article>
+          <article class="limit-card">
+            <h3>3. 50 Hz hum only in training; 60 Hz OOD fails</h3>
+            <p>Simulated hum augmentation uses 50/100/150/200 Hz only. Fresh simulated healthy windows with in-range hum still have a 7.7% false-alarm rate (vs 1.0% clean), and out-of-distribution 60/120/180 Hz hum (2&times; louder) causes <strong>86.2%</strong> false alarms.</p>
+          </article>
+          <article class="limit-card">
+            <h3>4. Mild faults masked</h3>
+            <p>In simulated unseen-conditions CV, <em>Bearing grease contamination</em> has <strong>16.0%</strong> recall and <em>Broken rotor bar</em> has <strong>75.7%</strong> recall. In the real NLN-EMP model, weakest faults are <em>stator short</em> (<strong>35.9%</strong> recall) and <em>align angular</em> (<strong>75.3%</strong>).</p>
+          </article>
+          <article class="limit-card">
+            <h3>5. Session-to-session variation in NLN-EMP</h3>
+            <p>NLN-EMP re-assembled the rig between measurements, so healthy sessions differ from one another nearly as much as mild faults (false alarms: <em>healthy 1</em> 95.5%, <em>new motor</em> 84.3%, <em>healthy noise</em> 55.0%, <em>healthy 3</em> 28.9%, <em>healthy 2</em> 17.7%).</p>
+          </article>
+          <article class="limit-card">
+            <h3>6. KAIST score partly from temperature</h3>
+            <p>On KAIST, vibration alone scores 0.51 balanced accuracy; most of its 0.90 score comes from temperature and current, which can drift during a test session and may partly reflect recording order rather than faults. KAIST is scored by holding out a whole load level.</p>
+          </article>
+          <article class="limit-card">
+            <h3>7. NLN-EMP vibration &amp; electrical not synchronised</h3>
+            <p>NLN-EMP vibration and electrical signals were recorded separately; windows of the same condition are paired at random. <code>Motor-2/100/stator short 2</code> has no electrical recordings in the archive and is skipped.</p>
+          </article>
+          <article class="limit-card">
+            <h3>8. Real-dataset &amp; baseline caveats</h3>
+            <p>Mendeley has a single 30 s healthy recording (split in half for scoring). UCI also degrades the cooler, valve, and accumulator alongside pump leakage. NLN-EMP <code>meta_*</code> columns (rpm, pressure, flow) are per-condition constants and never trained on. Healthy baseline normalisation uses all healthy windows of an operating point (slightly optimistic vs single commissioning baseline).</p>
+          </article>
+          <article class="limit-card">
+            <h3>9. Unimplemented CPU routing rule</h3>
+            <p>The &ldquo;Laptop CPU &gt; 80% &rarr; cloud&rdquo; rule appears in <code>edgecloud/readme_md.md</code>, but is <strong>not implemented</strong> in <code>edgecloud/decision_engine.py</code> (which reads <code>edge_cpu</code> without branching on it).</p>
+          </article>
+          <article class="limit-card">
+            <h3>10. Edge device timing unmeasured</h3>
+            <p>Reported inference timings (~13.96 ms model-only, ~21 ms full predict) were measured on the author's laptop, not inside the constrained <code>0.50 CPU / 512 MB</code> edge container.</p>
+          </article>
+        </div>
+      </details>
+    </section>
+
+  </main>
+
+  <!-- 16. Footer -->
+  <footer class="site-footer" id="sec-footer">
+    <div class="container footer-inner">
+      <div class="footer-meta" id="footer-versions">
+        Loading metadata from JSON reports&hellip;
+      </div>
+      <div class="footer-links">
+        <strong>Source files:</strong>
+        <a href="../edgesense_ml/report_real.json">report_real.json</a>
+        <a href="../edgesense_ml/report.json">report.json</a>
+        <a href="../edgesense_ml/report_base15.json">report_base15.json</a>
+        <a href="../edgesense_ml/report_no_hum_aug.json">report_no_hum_aug.json</a>
+        <a href="../edgesense_ml/report_robustness.json">report_robustness.json</a>
+        <a href="../edgesense_ml/report_comparison.json">report_comparison.json</a>
+        <a href="../edgesense_ml/comparison.md">comparison.md</a>
+        <a href="../edgesense_ml/sample_predictions.csv">sample_predictions.csv</a>
+        <a href="../edgesense_ml/nln_emp_measurement_overview.csv">nln_emp_measurement_overview.csv</a>
+        <a href="../edgesense_ml/nln_emp_index.json">nln_emp_index.json</a>
+        <a href="../edgesense_ml/README.md">edgesense_ml/README.md</a>
+        <a href="../edgesense_ml/README_REAL_DATA.md">README_REAL_DATA.md</a>
+        <a href="../edgecloud/decision_engine.py">decision_engine.py</a>
+        <a href="../edgecloud/docker-compose.yml">docker-compose.yml</a>
+        <a href="../edgecloud/readme_md.md">edgecloud/readme_md.md</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Accessible floating tooltip -->
+  <div id="floating-tooltip" class="floating-tooltip" role="tooltip" hidden></div>
+</body>
+</html>
