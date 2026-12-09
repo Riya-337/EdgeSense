@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/dashboard/style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
   <script src="/dashboard/app.js" defer></script>
+  <script src="/dashboard/tabs.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -50,33 +51,19 @@
       </div>
     </div>
 
-    <nav class="section-nav" aria-label="Dashboard sections">
-      <div class="container nav-scroll">
-        <a href="#sec-compare">Compare</a>
-        <a href="#sec-live">Live Monitor</a>
-        <a href="#sec-why">Why Flagged?</a>
-        <a href="#sec-spectrum">Spectrum</a>
-        <a href="#sec-alerts">Alerts &amp; History</a>
-        <a href="#sec-kpis">KPIs</a>
-        <a href="#sec-recall-fault">Fault Recall</a>
-        <a href="#sec-healthy-fa">Healthy Sessions</a>
-        <a href="#sec-threshold">Threshold</a>
-        <a href="#sec-robustness">Robustness</a>
-        <a href="#sec-hum">Hum Trade-off</a>
-        <a href="#sec-model-details">Model Details</a>
-        <a href="#sec-routing">Routing</a>
-        <a href="#sec-latency">Latency</a>
-        <a href="#sec-schema">Schema</a>
-        <a href="#sec-samples">Samples</a>
-        <a href="#sec-limits">Limits</a>
+    <nav class="section-nav" aria-label="Dashboard tabs">
+      <div class="container nav-scroll" role="tablist">
+        <button type="button" class="tab-btn active" role="tab" id="btn-tab-diagnosis" data-tab="tab-diagnosis" aria-controls="tab-diagnosis" aria-selected="true">Live Diagnosis</button>
+        <button type="button" class="tab-btn" role="tab" id="btn-tab-evaluation" data-tab="tab-evaluation" aria-controls="tab-evaluation" aria-selected="false">Model Evaluation</button>
+        <button type="button" class="tab-btn" role="tab" id="btn-tab-system" data-tab="tab-system" aria-controls="tab-system" aria-selected="false">System &amp; Limits</button>
       </div>
     </nav>
   </header>
 
-  <main id="main-content" class="container main-grid">
+  <main id="main-content" class="container">
 
-    <!-- Priority 1: Synthetic vs Real Comparison Panel -->
-    <section id="sec-compare" class="panel span-full" aria-labelledby="h-compare">
+  <div class="tab-panel main-grid" id="tab-diagnosis" role="tabpanel" aria-labelledby="btn-tab-diagnosis">
+<section id="sec-compare" class="panel span-full" aria-labelledby="h-compare">
       <div class="panel-head">
         <div>
           <h2 id="h-compare">1. Synthetic vs Real Comparison</h2>
@@ -159,9 +146,7 @@
         </div>
       </div>
     </section>
-
-    <!-- Priority 2: Live Monitor -->
-    <section id="sec-live" class="panel" aria-labelledby="h-live">
+<section id="sec-live" class="panel" aria-labelledby="h-live">
       <div class="panel-head">
         <div>
           <h2 id="h-live">2. Live Monitor (1 Window/s SSE Replay)</h2>
@@ -214,9 +199,7 @@
         Anomaly confidence per 1 s window with red danger band above 0.500. Simulated points carry SIMULATED; real-model points carry in-sample, optimistic.
       </p>
     </section>
-
-    <!-- Priority 3: Why Flagged? -->
-    <section id="sec-why" class="panel" aria-labelledby="h-why">
+<section id="sec-why" class="panel" aria-labelledby="h-why">
       <div class="panel-head">
         <div>
           <h2 id="h-why">3. &ldquo;Why Flagged?&rdquo; Robust Z-Scores</h2>
@@ -239,9 +222,7 @@
         This is an explanation aid. The synthetic model uses raw features, not normalised ones, so z-scores explain distance from healthy, not the model's decision.
       </p>
     </section>
-
-    <!-- Priority 4: Waveform & Spectrum -->
-    <section id="sec-spectrum" class="panel span-full" aria-labelledby="h-spectrum">
+<section id="sec-spectrum" class="panel span-full" aria-labelledby="h-spectrum">
       <div class="panel-head">
         <div>
           <h2 id="h-spectrum">4. Vibration Waveform &amp; Spectrum (<code>/api/spectrum</code>)</h2>
@@ -277,9 +258,7 @@
         Left: decimated time-domain acceleration (g). Right: FFT PSD (0&ndash;2000 Hz) with shaft harmonics and textbook BPFO (3.05x) / BPFI (4.95x) assumptions.
       </p>
     </section>
-
-    <!-- Priority 5: Alerts & History -->
-    <section id="sec-alerts" class="panel span-full" aria-labelledby="h-alerts">
+<section id="sec-alerts" class="panel span-full" aria-labelledby="h-alerts">
       <div class="panel-head">
         <div>
           <h2 id="h-alerts">5. Alerts &amp; Event History (SQLite)</h2>
@@ -314,9 +293,10 @@
         Routing counts and latency trends across SQLite <code>events</code> (<code>dashboard</code> + imported <code>engine</code> rows). Acknowledgements persist in SQLite.
       </p>
     </section>
+  </div>
 
-    <!-- Retained: Headline KPIs -->
-    <section id="sec-kpis" class="panel span-full" aria-labelledby="h-kpis">
+  <div class="tab-panel main-grid" id="tab-evaluation" role="tabpanel" aria-labelledby="btn-tab-evaluation" hidden>
+<section id="sec-kpis" class="panel span-full" aria-labelledby="h-kpis">
       <div class="panel-head">
         <div>
           <h2 id="h-kpis">Headline KPIs (Real NLN-EMP vs <code>SIMULATED</code>)</h2>
@@ -368,9 +348,7 @@
         </div>
       </div>
     </section>
-
-    <!-- Retained: Real-Model Recall by Fault -->
-    <section id="sec-recall-fault" class="panel" aria-labelledby="h-recall-fault">
+<section id="sec-recall-fault" class="panel" aria-labelledby="h-recall-fault">
       <div class="panel-head">
         <div>
           <h2 id="h-recall-fault">Fault Recall by Family</h2>
@@ -396,9 +374,7 @@
         On real NLN-EMP data, stator short (0.359) and align angular (0.753) fall below the 0.900 reference line.
       </p>
     </section>
-
-    <!-- Retained: False Alarms by Healthy Variant -->
-    <section id="sec-healthy-fa" class="panel" aria-labelledby="h-healthy-fa">
+<section id="sec-healthy-fa" class="panel" aria-labelledby="h-healthy-fa">
       <div class="panel-head">
         <div>
           <h2 id="h-healthy-fa">False Alarms by Healthy Variant (Real NLN-EMP)</h2>
@@ -416,9 +392,7 @@
         Healthy recordings from different sessions differ from each other, so session changes look like faults (healthy 1: 95.5%, new motor: 84.3%, healthy 2: 17.7%).
       </p>
     </section>
-
-    <!-- Retained: Threshold Trade-off -->
-    <section id="sec-threshold" class="panel" aria-labelledby="h-threshold">
+<section id="sec-threshold" class="panel" aria-labelledby="h-threshold">
       <div class="panel-head">
         <div>
           <h2 id="h-threshold">Threshold Trade-off (Real NLN-EMP)</h2>
@@ -438,9 +412,7 @@
         Raising threshold from 0.500 to 0.6375 cuts healthy false alarms from 50.7% to 29.8% at 90.0% fault recall. ROC AUC is 0.8712.
       </p>
     </section>
-
-    <!-- Retained: Robustness Stress Test -->
-    <section id="sec-robustness" class="panel" aria-labelledby="h-robustness">
+<section id="sec-robustness" class="panel" aria-labelledby="h-robustness">
       <div class="panel-head">
         <div>
           <h2 id="h-robustness">Robustness Stress Test (<code>SIMULATED</code>)</h2>
@@ -469,9 +441,7 @@
         In-range hum raises healthy false alarms from 1.0% to 7.7%; 60 Hz OOD hum causes 86.2% false alarms (documented limit, not a pass/fail target).
       </p>
     </section>
-
-    <!-- Retained: Hum Trade-off -->
-    <section id="sec-hum" class="panel" aria-labelledby="h-hum">
+<section id="sec-hum" class="panel" aria-labelledby="h-hum">
       <div class="panel-head">
         <div>
           <h2 id="h-hum">Hum Augmentation Trade-off (<code>SIMULATED</code>)</h2>
@@ -492,9 +462,7 @@
         Adding 50/100/150/200 Hz hum cuts noisy healthy false alarms by 78.8 percentage points at the cost of masking mild faults.
       </p>
     </section>
-
-    <!-- Priority 5: Model Details (Synthetic & Real) -->
-    <section id="sec-model-details" class="panel span-full" aria-labelledby="h-model-details">
+<section id="sec-model-details" class="panel span-full" aria-labelledby="h-model-details">
       <div class="panel-head">
         <div>
           <h2 id="h-model-details">Model Details (Feature Importance &amp; Confusion Matrices)</h2>
@@ -524,9 +492,43 @@
         Real model feature importances are computed from model_real.joblib (fitted on all windows); real confusion matrix is not reported.
       </p>
     </section>
+<section id="sec-samples" class="panel span-full" aria-labelledby="h-samples">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-samples">SIMULATED Held-Out Windows (<code>sample_predictions.csv</code>)</h2>
+          <p class="panel-desc">40 random windows from held-out simulated conditions (evaluation model).</p>
+        </div>
+        <span class="badge badge-sim">SIMULATED HELD-OUT WINDOWS</span>
+      </div>
+      <div class="samples-toolbar">
+        <div class="samples-stats" id="samples-stats">Loading <code>sample_predictions.csv</code>&hellip;</div>
+        <div class="samples-filters">
+          <label class="checkbox-inline"><input type="checkbox" id="filter-errors-only"> Errors only (FP / FN)</label>
+          <label>Search condition: <input type="search" id="filter-sample-search" placeholder="e.g. Healthy, Cavitation"></label>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table sortable-table" id="samples-table">
+          <thead>
+            <tr>
+              <th><button type="button" class="sort-btn" data-sort-col="idx">#</button></th>
+              <th><button type="button" class="sort-btn" data-sort-col="condition">Condition</button></th>
+              <th><button type="button" class="sort-btn" data-sort-col="label">True Label</button></th>
+              <th><button type="button" class="sort-btn" data-sort-col="pred">Predicted</button></th>
+              <th><button type="button" class="sort-btn" data-sort-col="status">Outcome</button></th>
+              <th><button type="button" class="sort-btn" data-sort-col="p_anomaly">P(anomaly) &amp; 0.5 threshold</button></th>
+            </tr>
+          </thead>
+          <tbody id="samples-tbody">
+            <tr><td colspan="6" class="panel-placeholder">Loading <code>sample_predictions.csv</code>&hellip;</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 
-    <!-- Retained: Edge-Cloud Routing Rules -->
-    <section id="sec-routing" class="panel" aria-labelledby="h-routing">
+  <div class="tab-panel main-grid" id="tab-system" role="tabpanel" aria-labelledby="btn-tab-system" hidden>
+<section id="sec-routing" class="panel" aria-labelledby="h-routing">
       <div class="panel-head">
         <div>
           <h2 id="h-routing">Edge-Cloud Routing Rules</h2>
@@ -572,9 +574,7 @@
         <div class="routing-result" id="routing-sim-result" aria-live="polite"></div>
       </div>
     </section>
-
-    <!-- Retained: Latency Budget -->
-    <section id="sec-latency" class="panel" aria-labelledby="h-latency">
+<section id="sec-latency" class="panel" aria-labelledby="h-latency">
       <div class="panel-head">
         <div>
           <h2 id="h-latency">Latency Budget &amp; Container Limits</h2>
@@ -596,9 +596,7 @@
         Model-only inference takes 13.96 ms (21 features) vs 14.41 ms (15 features) on the author's laptop, pending in-container measurement.
       </p>
     </section>
-
-    <!-- Retained: Decision-Event Schema -->
-    <section id="sec-schema" class="panel span-full" aria-labelledby="h-schema">
+<section id="sec-schema" class="panel span-full" aria-labelledby="h-schema">
       <div class="panel-head">
         <div>
           <h2 id="h-schema">Decision-Event Schema</h2>
@@ -633,44 +631,7 @@
         </table>
       </div>
     </section>
-
-    <!-- Retained: Sample Predictions -->
-    <section id="sec-samples" class="panel span-full" aria-labelledby="h-samples">
-      <div class="panel-head">
-        <div>
-          <h2 id="h-samples">SIMULATED Held-Out Windows (<code>sample_predictions.csv</code>)</h2>
-          <p class="panel-desc">40 random windows from held-out simulated conditions (evaluation model).</p>
-        </div>
-        <span class="badge badge-sim">SIMULATED HELD-OUT WINDOWS</span>
-      </div>
-      <div class="samples-toolbar">
-        <div class="samples-stats" id="samples-stats">Loading <code>sample_predictions.csv</code>&hellip;</div>
-        <div class="samples-filters">
-          <label class="checkbox-inline"><input type="checkbox" id="filter-errors-only"> Errors only (FP / FN)</label>
-          <label>Search condition: <input type="search" id="filter-sample-search" placeholder="e.g. Healthy, Cavitation"></label>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table sortable-table" id="samples-table">
-          <thead>
-            <tr>
-              <th><button type="button" class="sort-btn" data-sort-col="idx">#</button></th>
-              <th><button type="button" class="sort-btn" data-sort-col="condition">Condition</button></th>
-              <th><button type="button" class="sort-btn" data-sort-col="label">True Label</button></th>
-              <th><button type="button" class="sort-btn" data-sort-col="pred">Predicted</button></th>
-              <th><button type="button" class="sort-btn" data-sort-col="status">Outcome</button></th>
-              <th><button type="button" class="sort-btn" data-sort-col="p_anomaly">P(anomaly) &amp; 0.5 threshold</button></th>
-            </tr>
-          </thead>
-          <tbody id="samples-tbody">
-            <tr><td colspan="6" class="panel-placeholder">Loading <code>sample_predictions.csv</code>&hellip;</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- Retained: Known Limits -->
-    <section id="sec-limits" class="panel span-full" aria-labelledby="h-limits">
+<section id="sec-limits" class="panel span-full" aria-labelledby="h-limits">
       <div class="panel-head">
         <div>
           <h2 id="h-limits">Known Limits &amp; Weaknesses</h2>
@@ -694,6 +655,7 @@
         </div>
       </details>
     </section>
+  </div>
 
   </main>
 
