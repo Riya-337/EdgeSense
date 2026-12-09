@@ -1,3 +1,4 @@
 edgesense-cloud-new.tar
 dashboard/data/
 
+__pycache__/
