@@ -19,11 +19,10 @@ ssh -i edgecloud/cloudkey.pem cloudvm@20.204.11.46
 # 7. Once inside Azure, check cloud container
 sudo docker ps
 
-# 8. Exit Azure session when finished
-exit
+
 
 # 9. Start decision engine locally
-python3 edgecloud/decision_engine.py
+python3 edgecloud/decision_engine.py --limit 1
 
 sudo tc qdisc add dev wlo1 root netem delay 150ms
 # 10 add 150 ms delay to azure
