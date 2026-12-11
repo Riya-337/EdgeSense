@@ -1,0 +1,213 @@
+Optimized tool selectionRun these in separate terminals.
+
+**Terminal 1: Local edge**
+
+```bash
+cd ~/EdgeSense
+sudo systemctl start docker
+docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
+docker ps
+curl -fsS http://localhost:8001/
+curl -fsS http://localhost:8001/predict
+```
+
+The health URL is `http://localhost:8001/`, not `/predict`.
+
+**Terminal 2: Azure cloud**
+
+```bash
+cd ~/EdgeSense
+ssh -i edgecloud/cloudkey.pem cloudvm@20.204.11.46
+```
+
+On the Azure VM:
+
+```bash
+cd ~/EdgeSense
+SERVICE_LOCATION=AZURE_CLOUD PORT=8002 docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
+sudo docker ps
+curl -fsS http://localhost:8002/
+```
+
+Expected: `"location":"AZURE_CLOUD"`.
+
+Azure network security must allow inbound TCP port `8002`.
+
+**Terminal 3: Decision engine**
+
+```bash
+cd ~/EdgeSense
+CLOUD_URL=http://20.204.11.46:8002/predict \
+LOCAL_EDGE_URL=http://localhost:8001/predict \
+./venv/bin/python edgecloud/decision_engine.py --loop --interval 1
+```
+
+The loop is continuous. Stop it with `Ctrl+C`. For a one-off run:
+
+```bash
+./venv/bin/python edgecloud/decision_engine.py --limit 30
+```
+
+**Terminal 4: Dashboard**
+
+```bash
+cd ~/EdgeSense
+./venv/bin/python -m uvicorn dashboard.server:app --host 127.0.0.1 --port 8000
+```
+
+Open:
+
+```text
+http://localhost:8000/dashboard/
+```
+
+**Verify everything**
+
+From a laptop terminal:
+
+```bash
+curl -fsS http://localhost:8001/
+curl -fsS http://20.204.11.46:8002/
+curl -fsS http://localhost:8000/api/edgecloud/health
+curl -fsS http://localhost:8000/api/edgecloud/summary
+```
+
+The health API should show both services as available and the engine as running.
+
+**Optional network delay demo**
+
+Find the active interface:
+
+```bash
+ip -br link
+```
+
+If it is `wlo1`:
+
+```bash
+sudo tc qdisc add dev wlo1 root netem delay 150ms
+```
+
+Remove it:
+
+```bash
+sudo tc qdisc del dev wlo1 root
+```
+
+Only remove the delay if no `tc` rule exists.
+
+**View cloud logs**
+
+In the SSH terminal:
+
+```bash
+sudo docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+sudo docker logs -f edgesense_local_ml
+```
+
+If the Azure container has a different name, use:
+
+```bash
+sudo docker logs -f cloud_ml_new
+```
+
+
+----------------------windows-----------------------------
+
+Use Windows with **WSL (Ubuntu)**. Open four separate WSL terminals.
+
+**Terminal 1: Local Edge**
+
+```bash
+cd ~/EdgeSense
+sudo systemctl start docker
+docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
+docker ps
+curl -fsS http://localhost:8001/
+curl -fsS http://localhost:8001/predict
+```
+
+The health endpoint is `http://localhost:8001/`.
+
+**Terminal 2: Azure Cloud**
+
+From Windows WSL:
+
+```bash
+cd ~/EdgeSense
+ssh -i edgecloud/cloudkey.pem cloudvm@20.204.11.46
+```
+
+On the Azure VM:
+
+```bash
+cd ~/EdgeSense
+SERVICE_LOCATION=AZURE_CLOUD PORT=8002 docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
+sudo docker ps
+curl -fsS http://localhost:8002/
+```
+
+Expected response field:
+
+```text
+"location":"AZURE_CLOUD"
+```
+
+Allow inbound TCP port `8002` in the Azure Network Security Group.
+
+**Terminal 3: Decision Engine**
+
+```bash
+cd ~/EdgeSense
+CLOUD_URL=http://20.204.11.46:8002/predict \
+LOCAL_EDGE_URL=http://localhost:8001/predict \
+./venv/bin/python edgecloud/decision_engine.py --loop --interval 1
+```
+
+Stop it with `Ctrl+C`.
+
+One-off run:
+
+```bash
+cd ~/EdgeSense
+./venv/bin/python edgecloud/decision_engine.py --limit 30
+```
+
+**Terminal 4: Dashboard**
+
+```bash
+cd ~/EdgeSense
+./venv/bin/python -m uvicorn dashboard.server:app --host 127.0.0.1 --port 8000
+```
+
+Open in Windows:
+
+```text
+http://localhost:8000/dashboard/
+```
+
+**Verify from Windows PowerShell**
+
+```powershell
+curl.exe -fsS http://localhost:8001/
+curl.exe -fsS http://20.204.11.46:8002/
+curl.exe -fsS http://localhost:8000/api/edgecloud/health
+curl.exe -fsS http://localhost:8000/api/edgecloud/summary
+```
+
+The health API should show both services available and the engine running.
+
+**View Azure Logs**
+
+In the Azure SSH terminal:
+
+```bash
+sudo docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+sudo docker logs -f edgesense_local_ml
+```
+
+Or, if its container name differs:
+
+```bash
+sudo docker logs -f cloud_ml_new
+```

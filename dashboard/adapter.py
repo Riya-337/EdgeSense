@@ -95,15 +95,26 @@ def _compute_synthetic_healthy_baseline(csv_path: Path) -> dict[str, tuple[float
     if not csv_path.is_file():
         return None
     df = pd.read_csv(csv_path)
-    healthy = df[df["label"] == 0]
+    if "label" not in df.columns:
+        return None
+    labels = pd.to_numeric(df["label"], errors="coerce")
+    healthy = df.loc[labels == 0]
     if healthy.empty:
         return None
     out: dict[str, tuple[float, float]] = {}
     for col in FEATURE_NAMES:
-        med = float(healthy[col].median())
-        iqr = float(healthy[col].quantile(0.75) - healthy[col].quantile(0.25))
+        if col not in healthy.columns:
+            continue
+        values = pd.to_numeric(healthy[col], errors="coerce")
+        values = values.replace([np.inf, -np.inf], np.nan).dropna()
+        if values.empty:
+            continue
+        med = float(values.median())
+        iqr = float(values.quantile(0.75) - values.quantile(0.25))
+        if not math.isfinite(med) or not math.isfinite(iqr):
+            continue
         out[col] = (med, iqr)
-    return out
+    return out or None
 
 
 class ArtifactStore:
@@ -235,6 +246,8 @@ def predict_synthetic(vib_win: np.ndarray, elec_win: np.ndarray) -> dict[str, An
     z_scores: dict[str, float] = {}
     if ARTIFACTS.sim_healthy_baseline:
         for col in cols:
+            if col not in ARTIFACTS.sim_healthy_baseline or col not in feat_dict:
+                continue
             med, iqr = ARTIFACTS.sim_healthy_baseline[col]
             z_scores[col] = round(_z_score(feat_dict[col], med, iqr), 4)
 

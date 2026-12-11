@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+numpy
+pandas
+scipy
+scikit-learn==1.8.0
+joblib
+pydantic
+python-multipart
+pytest
+httpx
+psutil

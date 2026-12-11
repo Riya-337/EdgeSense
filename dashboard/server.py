@@ -14,14 +14,16 @@ import json
 import os
 import re
 import sqlite3
+import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
+import requests
 
 from dashboard import adapter
 
@@ -349,13 +351,14 @@ def _read_docker_limits() -> dict[str, str]:
 # ---------------------------------------------------------------------------
 # FastAPI App & Pydantic Schemas
 # ---------------------------------------------------------------------------
-app = FastAPI(title="EdgeSense Dashboard API")
-
-
-@app.on_event("startup")
-def on_startup() -> None:
+@asynccontextmanager
+async def lifespan(_: FastAPI):
     conn = _get_conn()
     conn.close()
+    yield
+
+
+app = FastAPI(title="EdgeSense Dashboard API", lifespan=lifespan)
 
 
 class PredictRequest(BaseModel):
@@ -390,6 +393,25 @@ class PresetSelectRequest(BaseModel):
 @app.get("/")
 def root_redirect() -> RedirectResponse:
     return RedirectResponse(url="/dashboard/")
+
+
+@app.get("/dashboard", include_in_schema=False)
+def dashboard_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/dashboard/")
+
+
+@app.get("/dashboard/", include_in_schema=False)
+def dashboard_index() -> FileResponse:
+    return FileResponse(DASHBOARD_DIR / "index.html", media_type="text/html")
+
+
+@app.get("/dashboard/{asset_name}", include_in_schema=False)
+def dashboard_asset(asset_name: str) -> FileResponse:
+    """Serve only browser assets; never expose Python, tests, or runtime data files."""
+    assets = {"app.js", "tabs.js", "style.css"}
+    if asset_name not in assets:
+        raise HTTPException(status_code=404, detail="Dashboard asset not found.")
+    return FileResponse(DASHBOARD_DIR / asset_name)
 
 
 @app.get("/api/results")
@@ -507,6 +529,7 @@ def post_predict(req: PredictRequest) -> JSONResponse:
         res["event_id"] = event_id
         res["health_state"] = health
         res["alert_created"] = alert_created
+        res.setdefault("model", "synthetic_21_feature")
         return JSONResponse(res)
 
     # Real model
@@ -958,4 +981,409 @@ def ack_alert(alert_id: int) -> dict[str, Any]:
     }
 
 
-app.mount("/dashboard", StaticFiles(directory=str(DASHBOARD_DIR), html=True), name="dashboard")
+# ---------------------------------------------------------------------------
+# Edge-Cloud Monitoring (reads data/decision_events.csv & controls engine)
+# ---------------------------------------------------------------------------
+
+def _decision_csv_path() -> Path:
+    env_path = os.getenv("EDGESENSE_DECISION_CSV")
+    if env_path:
+        return Path(env_path)
+    return Path(__file__).resolve().parent.parent / "data" / "decision_events.csv"
+
+
+def _decision_lock_path() -> Path:
+    return _decision_csv_path().parent / ".decision_engine.lock"
+
+
+def _decision_pid_path() -> Path:
+    return _decision_csv_path().parent / ".decision_engine.pid"
+
+
+def _local_edge_url() -> str:
+    return os.getenv("LOCAL_EDGE_URL", "http://localhost:8001/predict")
+
+
+def _cloud_url() -> str:
+    return os.getenv("CLOUD_URL", "http://20.204.11.46:8002/predict")
+
+
+def _safe_float(val: Any) -> float | None:
+    import math
+
+    if val is None or val == "":
+        return None
+    try:
+        num = float(val)
+        if not math.isfinite(num):
+            return None
+        return num
+    except (TypeError, ValueError):
+        return None
+
+
+HEALTH_METRIC_SPECS: dict[str, dict[str, str]] = {
+    "vib_rms": {"label": "Vibration RMS", "unit": "g", "category": "vibration"},
+    "vib_peak": {"label": "Vibration Peak", "unit": "g", "category": "vibration"},
+    "vib_crest": {"label": "Crest Factor", "unit": "ratio", "category": "vibration"},
+    "vib_kurtosis": {"label": "Kurtosis", "unit": "dimensionless", "category": "vibration"},
+    "vib_skew": {"label": "Skewness", "unit": "dimensionless", "category": "vibration"},
+    "vib_band_low": {"label": "Low-Frequency Band", "unit": "normalized PSD", "category": "vibration"},
+    "vib_band_high": {"label": "High-Frequency Band", "unit": "normalized PSD", "category": "vibration"},
+    "vib_centroid": {"label": "Spectral Centroid", "unit": "Hz", "category": "vibration"},
+    "vib_entropy": {"label": "Spectral Entropy", "unit": "normalized", "category": "vibration"},
+    "vib_dom_freq": {"label": "Dominant Frequency", "unit": "Hz", "category": "vibration"},
+    "cur_rms": {"label": "Current RMS", "unit": "A", "category": "electrical"},
+    "cur_unbalance": {"label": "Current Unbalance", "unit": "%", "category": "electrical"},
+    "cur_thd": {"label": "Current THD", "unit": "ratio", "category": "electrical"},
+    "cur_sideband_ratio": {"label": "Current Sideband Ratio", "unit": "ratio", "category": "electrical"},
+    "volt_unbalance": {"label": "Voltage Unbalance", "unit": "%", "category": "electrical"},
+    "shaft_hz": {"label": "Shaft Frequency", "unit": "Hz", "category": "mechanical"},
+    "vib_h1": {"label": "1x Shaft Harmonic", "unit": "normalized PSD", "category": "mechanical"},
+    "vib_h2": {"label": "2x Shaft Harmonic", "unit": "normalized PSD", "category": "mechanical"},
+    "vib_h3": {"label": "3x Shaft Harmonic", "unit": "normalized PSD", "category": "mechanical"},
+    "vib_bpfo_band": {"label": "BPFO Band", "unit": "normalized PSD", "category": "mechanical"},
+    "vib_bpfi_band": {"label": "BPFI Band", "unit": "normalized PSD", "category": "mechanical"},
+}
+
+
+def _safe_bool(val: Any) -> bool | None:
+    if val is None or val == "":
+        return None
+    s = str(val).strip().lower()
+    if s in {"true", "1", "yes"}:
+        return True
+    if s in {"false", "0", "no"}:
+        return False
+    return None
+
+
+def _read_decision_csv_rows(limit: int | None = None) -> list[dict[str, Any]]:
+    import csv
+    import fcntl
+    from collections import deque
+
+    csv_path = _decision_csv_path()
+    if not csv_path.is_file():
+        return []
+    try:
+        with csv_path.open("r", encoding="utf-8", newline="") as fh:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_SH)
+            try:
+                reader = csv.DictReader(fh)
+                if limit is not None and limit > 0:
+                    raw_rows = list(deque(reader, maxlen=limit))
+                else:
+                    raw_rows = list(reader)
+            finally:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except Exception:
+        return []
+
+    parsed: list[dict[str, Any]] = []
+    for row in raw_rows:
+        if not row or not row.get("timestamp"):
+            continue
+        cloud_lat = _safe_float(row.get("cloud_latency_ms"))
+        if cloud_lat is not None and cloud_lat >= 9999.0:
+            cloud_lat = None
+        parsed.append({
+            "timestamp": row.get("timestamp", ""),
+            "is_anomaly": _safe_bool(row.get("is_anomaly")),
+            "confidence": _safe_float(row.get("confidence")),
+            "ground_truth": row.get("ground_truth", ""),
+            "processed_by": row.get("processed_by", ""),
+            "routing_target": row.get("routing_target", ""),
+            "routing_reason": row.get("routing_reason", ""),
+            "cloud_latency_ms": cloud_lat,
+            "inference_time_ms": _safe_float(row.get("inference_time_ms")),
+            "total_roundtrip_ms": _safe_float(row.get("total_roundtrip_ms")),
+            "data_source": row.get("data_source", ""),
+            "vib_peak": _safe_float(row.get("vib_peak")),
+            "vib_rms": _safe_float(row.get("vib_rms")),
+            "features": {
+                k: _safe_float(row.get(k))
+                for k in (
+                    "vib_rms", "vib_peak", "vib_crest", "vib_kurtosis", "vib_skew",
+                    "vib_band_low", "vib_band_high", "vib_centroid", "vib_entropy", "vib_dom_freq",
+                    "cur_rms", "cur_unbalance", "cur_thd", "cur_sideband_ratio", "volt_unbalance",
+                    "shaft_hz", "vib_h1", "vib_h2", "vib_h3", "vib_bpfo_band", "vib_bpfi_band",
+                )
+            },
+        })
+    return parsed
+
+
+def _is_engine_running() -> tuple[bool, int | None]:
+    import fcntl
+
+    lock_path = _decision_lock_path()
+    if lock_path.is_file():
+        try:
+            with lock_path.open("r", encoding="utf-8") as fh:
+                try:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                except BlockingIOError:
+                    content = fh.read().strip()
+                    pid = int(content) if content.isdigit() else None
+                    return True, pid
+        except Exception:
+            pass
+
+    pid_path = _decision_pid_path()
+    if pid_path.is_file():
+        try:
+            pid = int(pid_path.read_text(encoding="utf-8").strip())
+            os.kill(pid, 0)
+            return True, pid
+        except Exception:
+            pass
+    return False, None
+
+
+@app.get("/api/edgecloud/events")
+def get_edgecloud_events(limit: int = Query(100, ge=1, le=2000)) -> dict[str, Any]:
+    rows = _read_decision_csv_rows(limit=limit)
+    return {
+        "events": rows,
+        "count": len(rows),
+        "csv_path": str(_decision_csv_path()),
+    }
+
+
+@app.get("/api/edgecloud/health-metrics")
+def get_edgecloud_health_metrics(limit: int = Query(60, ge=1, le=240)) -> dict[str, Any]:
+    """Return rolling 21-feature pump measurements from decision-engine CSV events."""
+    rows = _read_decision_csv_rows(limit=limit)
+    series: dict[str, dict[str, Any]] = {}
+
+    for feature_name, spec in HEALTH_METRIC_SPECS.items():
+        values = []
+        for row in rows:
+            features = row.get("features")
+            value = features.get(feature_name) if isinstance(features, dict) else None
+            if row.get("timestamp") and value is not None:
+                values.append({"timestamp": row["timestamp"], "value": value})
+        series[feature_name] = {**spec, "values": values}
+
+    return {
+        "window_limit": limit,
+        "count": len(rows),
+        "metrics": series,
+        "source": "data/decision_events.csv",
+    }
+
+
+@app.get("/api/edgecloud/summary")
+def get_edgecloud_summary() -> dict[str, Any]:
+    rows = _read_decision_csv_rows(limit=None)
+    total = len(rows)
+    edge_count = 0
+    cloud_count = 0
+    cloud_failures = 0
+    fallback_count = 0
+    anomaly_count = 0
+    normal_count = 0
+
+    cloud_latencies: list[float] = []
+    edge_inferences: list[float] = []
+    cloud_inferences: list[float] = []
+    roundtrips: list[float] = []
+
+    for r in rows:
+        proc = (r.get("processed_by") or "").upper()
+        target = (r.get("routing_target") or "").upper()
+        reason = (r.get("routing_reason") or "").upper()
+
+        if "AZURE" in proc or "CLOUD" in proc:
+            cloud_count += 1
+        elif "LOCAL" in proc or "EDGE" in proc:
+            edge_count += 1
+
+        if "FALLBACK" in target or "FALLBACK" in reason:
+            fallback_count += 1
+        if "FAILED" in reason or "UNREACHABLE" in reason:
+            cloud_failures += 1
+
+        if r.get("is_anomaly") is True:
+            anomaly_count += 1
+        elif r.get("is_anomaly") is False:
+            normal_count += 1
+
+        if r.get("cloud_latency_ms") is not None:
+            cloud_latencies.append(r["cloud_latency_ms"])
+        if r.get("inference_time_ms") is not None:
+            if "AZURE" in proc or "CLOUD" in proc:
+                cloud_inferences.append(r["inference_time_ms"])
+            elif "LOCAL" in proc or "EDGE" in proc:
+                edge_inferences.append(r["inference_time_ms"])
+        if r.get("total_roundtrip_ms") is not None:
+            roundtrips.append(r["total_roundtrip_ms"])
+
+    def _avg(vals: list[float]) -> float | None:
+        return round(sum(vals) / len(vals), 2) if vals else None
+
+    latest_ev = rows[-1] if rows else None
+    latest_deviations: list[dict[str, Any]] = []
+    baseline = getattr(adapter.ARTIFACTS, "sim_healthy_baseline", None)
+    if latest_ev and baseline and isinstance(latest_ev.get("features"), dict):
+        medians = baseline.get("median", {})
+        mads = baseline.get("mad", {})
+        for feat, val in latest_ev["features"].items():
+            if val is None or feat not in medians:
+                continue
+            med = float(medians[feat])
+            mad = float(mads.get(feat, 1.0)) or 1.0
+            z = round((val - med) / mad, 3)
+            latest_deviations.append({"feature": feat, "z_score": z, "value": val, "baseline_median": round(med, 4)})
+        latest_deviations.sort(key=lambda d: abs(d["z_score"]), reverse=True)
+
+    return {
+        "total_predictions": total,
+        "edge_count": edge_count,
+        "cloud_count": cloud_count,
+        "edge_pct": round((edge_count / total) * 100.0, 1) if total else 0.0,
+        "cloud_pct": round((cloud_count / total) * 100.0, 1) if total else 0.0,
+        "cloud_failures": cloud_failures,
+        "fallback_count": fallback_count,
+        "anomaly_count": anomaly_count,
+        "normal_count": normal_count,
+        "avg_cloud_latency_ms": _avg(cloud_latencies),
+        "avg_edge_inference_ms": _avg(edge_inferences),
+        "avg_cloud_inference_ms": _avg(cloud_inferences),
+        "avg_total_roundtrip_ms": _avg(roundtrips),
+        "min_total_roundtrip_ms": round(min(roundtrips), 2) if roundtrips else None,
+        "max_total_roundtrip_ms": round(max(roundtrips), 2) if roundtrips else None,
+        "latest_event": latest_ev,
+        "latest_feature_deviations": latest_deviations,
+    }
+
+
+@app.get("/api/edgecloud/health")
+def get_edgecloud_health() -> dict[str, Any]:
+    def _probe(url: str, expected_location: str) -> tuple[bool, float | None, str | None]:
+        health_url = url.rsplit("/predict", 1)[0].rstrip("/") + "/"
+        try:
+            t0 = time.perf_counter()
+            res = requests.get(health_url, timeout=1.5)
+            lat = round((time.perf_counter() - t0) * 1000.0, 2)
+            if res.status_code != 200:
+                return False, lat, f"HTTP {res.status_code} from {health_url}"
+            try:
+                body = res.json()
+            except ValueError:
+                return False, lat, f"Invalid health response from {health_url}"
+            if not isinstance(body, dict) or body.get("status") != "ok":
+                return False, lat, f"Service at {health_url} did not report status=ok"
+            location = body.get("location")
+            if location != expected_location:
+                return False, lat, f"Expected {expected_location}, got {location or 'unknown'}"
+            return True, lat, None
+        except requests.RequestException as exc:
+            return False, None, f"{type(exc).__name__}: {exc}"
+
+    edge_url = _local_edge_url()
+    cloud_url = _cloud_url()
+    edge_ok, edge_lat, edge_error = _probe(edge_url, "LOCAL_EDGE")
+    cloud_ok, cloud_lat, cloud_error = _probe(cloud_url, "AZURE_CLOUD")
+    recent = _read_decision_csv_rows(limit=20)
+    recent_failures = sum(
+        1 for r in recent
+        if "FAILED" in (r.get("routing_reason") or "").upper()
+        or "FALLBACK" in (r.get("routing_target") or "").upper()
+    )
+    latest = recent[-1] if recent else None
+    fallback_occurring = bool(
+        latest and "FALLBACK" in (latest.get("routing_target") or "").upper()
+    )
+    running, pid = _is_engine_running()
+
+    if not edge_ok and not cloud_ok:
+        overall_status = "red"
+        overall_reason = "Both Local Edge and Azure Cloud inference services are offline."
+    elif not edge_ok:
+        overall_status = "red"
+        overall_reason = "Local Edge service is offline (safety fallback unavailable)."
+    elif not cloud_ok or fallback_occurring:
+        overall_status = "amber"
+        overall_reason = "Local Edge online; Azure Cloud unreachable or fallback active."
+    else:
+        overall_status = "green"
+        overall_reason = "Local Edge and Azure Cloud services are online."
+
+    return {
+        "overall_status": overall_status,
+        "overall_reason": overall_reason,
+        "local_edge_available": edge_ok,
+        "local_edge_latency_ms": edge_lat,
+        "local_edge_endpoint": edge_url,
+        "local_edge_error": edge_error,
+        "azure_cloud_available": cloud_ok,
+        "azure_cloud_latency_ms": cloud_lat,
+        "azure_cloud_endpoint": cloud_url,
+        "azure_cloud_error": cloud_error,
+        "cloud_connectivity": "connected" if cloud_ok else "unreachable",
+        "current_processing_location": latest.get("processed_by") if latest else ("AZURE_CLOUD" if cloud_ok else ("LOCAL_EDGE" if edge_ok else "UNAVAILABLE")),
+        "recent_cloud_failures": recent_failures,
+        "fallback_occurring": fallback_occurring,
+        "engine_running": running,
+        "engine_pid": pid,
+    }
+
+
+@app.get("/api/edgecloud/stream/status")
+def get_stream_status() -> dict[str, Any]:
+    running, pid = _is_engine_running()
+    return {"running": running, "pid": pid}
+
+
+@app.post("/api/edgecloud/stream/start")
+def start_stream(interval: float = Query(1.0, ge=0.1, le=60.0)) -> dict[str, Any]:
+    import subprocess
+    import sys
+
+    running, pid = _is_engine_running()
+    if running:
+        return {"status": "already_running", "running": True, "pid": pid}
+
+    engine_script = Path(__file__).resolve().parent.parent / "edgecloud" / "decision_engine.py"
+    if not engine_script.is_file():
+        raise HTTPException(status_code=404, detail="decision_engine.py not found")
+
+    _decision_csv_path().parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen(
+        [sys.executable, str(engine_script), "--loop", "--interval", str(interval)],
+        cwd=str(engine_script.parent.parent),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    _decision_pid_path().write_text(str(proc.pid), encoding="utf-8")
+    return {"status": "started", "running": True, "pid": proc.pid}
+
+
+@app.post("/api/edgecloud/stream/stop")
+def stop_stream() -> dict[str, Any]:
+    import signal
+
+    running, pid = _is_engine_running()
+    if not running or pid is None:
+        return {"status": "not_running", "running": False, "pid": None}
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        _decision_pid_path().unlink(missing_ok=True)
+    except Exception:
+        pass
+    return {"status": "stopped", "running": False, "pid": pid}
+
+
+__all__ = ["app"]
+
+
+
+
+

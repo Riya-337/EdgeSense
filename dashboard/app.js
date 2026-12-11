@@ -1854,3 +1854,509 @@
 
   document.addEventListener("DOMContentLoaded", boot);
 })();
+
+/* ==========================================================================
+   Edge-Cloud Monitoring Tab (polls /api/edgecloud/*)
+   ========================================================================== */
+(function initEdgeCloudMonitoring() {
+  var feedBody = document.getElementById("ec-feed-tbody");
+  if (!feedBody) return;
+
+  var startBtn = document.getElementById("ec-start-btn");
+  var stopBtn = document.getElementById("ec-stop-btn");
+  var sourceBadge = document.getElementById("ec-data-source");
+
+  var seenTimestamps = new Set();
+  var pollTimer = null;
+
+  function setText(id, val) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = val;
+  }
+
+  function fmtMs(v) {
+    return v === null || v === undefined ? "—" : Number(v).toFixed(1) + " ms";
+  }
+
+  function drawBarChart(canvasId, labels, values, colors) {
+    var canvas = document.getElementById(canvasId);
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext("2d");
+    var w = canvas.clientWidth || 320;
+    var h = canvas.clientHeight || Number(canvas.getAttribute("height")) || 180;
+    canvas.width = w;
+    canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+
+    var maxVal = Math.max.apply(null, values.concat([1]));
+    var pad = 28;
+    var barW = Math.max(24, (w - pad * 2) / (labels.length * 2));
+    var step = (w - pad * 2) / Math.max(1, labels.length);
+
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "center";
+
+    labels.forEach(function (lbl, i) {
+      var val = values[i] || 0;
+      var barH = ((h - pad * 2) * val) / maxVal;
+      var x = pad + i * step + (step - barW) / 2;
+      var y = h - pad - barH;
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.fillRect(x, y, barW, barH);
+      ctx.fillStyle = getComputedStyle(document.body).color || "#888";
+      ctx.fillText(String(val), x + barW / 2, y - 5);
+      ctx.fillText(lbl, x + barW / 2, h - 8);
+    });
+  }
+
+  function drawLineChart(canvasId, seriesList) {
+    var canvas = document.getElementById(canvasId);
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext("2d");
+    var w = canvas.clientWidth || 320;
+    var h = canvas.clientHeight || Number(canvas.getAttribute("height")) || 180;
+    canvas.width = w;
+    canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+
+    var allVals = [];
+    seriesList.forEach(function (s) {
+      s.data.forEach(function (v) {
+        if (v !== null && v !== undefined) allVals.push(v);
+      });
+    });
+
+    var fg = getComputedStyle(document.body).color || "#888";
+    if (!allVals.length) {
+      ctx.fillStyle = fg;
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("No data yet", w / 2, h / 2);
+      return;
+    }
+
+    var minV = Math.min.apply(null, allVals);
+    var maxV = Math.max.apply(null, allVals);
+    if (maxV === minV) maxV = minV + 1;
+    var pad = 24;
+
+    seriesList.forEach(function (s) {
+      var pts = s.data;
+      if (!pts.length) return;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      var started = false;
+      pts.forEach(function (v, i) {
+        if (v === null || v === undefined) {
+          started = false;
+          return;
+        }
+        var x = pad + (i / Math.max(1, pts.length - 1)) * (w - pad * 2);
+        var y = h - pad - ((v - minV) / (maxV - minV)) * (h - pad * 2);
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      });
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = fg;
+    ctx.font = "11px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("max " + maxV.toFixed(1), 6, 14);
+    ctx.fillText("min " + minV.toFixed(1), 6, h - 6);
+  }
+
+  function updateHealth(h) {
+    function setHealthValue(id, value) {
+      setText(id, value);
+      document.querySelectorAll('[data-ec-health="' + id + '"]').forEach(function (el) {
+        el.textContent = value;
+      });
+    }
+
+    setHealthValue("ec-h-edge", h.local_edge_available ? "Online (" + fmtMs(h.local_edge_latency_ms) + ")" : "Offline");
+    setHealthValue("ec-h-cloud", h.azure_cloud_available ? "Online (" + fmtMs(h.azure_cloud_latency_ms) + ")" : "Offline");
+    setHealthValue("ec-h-conn", h.cloud_connectivity === "connected" ? "Connected" : "Unreachable");
+    setHealthValue("ec-h-proc", h.current_processing_location || "—");
+    setHealthValue("ec-h-fail", String(h.recent_cloud_failures || 0));
+    setHealthValue("ec-h-fb", h.fallback_occurring ? "Yes (Fallback)" : "No");
+
+    var issues = [];
+    if (!h.local_edge_available) issues.push("Local edge: " + (h.local_edge_error || h.local_edge_endpoint || "probe failed"));
+    if (!h.azure_cloud_available) issues.push("Azure cloud: " + (h.azure_cloud_error || h.azure_cloud_endpoint || "probe failed"));
+    var note = issues.length ? "Health probe issue — " + issues.join("; ") : "Both service health probes passed.";
+    document.querySelectorAll("[data-ec-health-note]").forEach(function (el) {
+      el.textContent = note;
+    });
+
+    document.querySelectorAll("[data-ec-engine-status]").forEach(function (el) {
+      el.textContent = h.engine_running ? "Engine: Running (PID " + (h.engine_pid || "?") + ")" : "Engine: Stopped";
+      el.className = "badge " + (h.engine_running ? "badge-ok" : "badge-neutral");
+    });
+
+    var overallEl = document.getElementById("ec-overall-health");
+    if (overallEl && h.overall_status) {
+      var cls = h.overall_status === "green" ? "badge-ok" : (h.overall_status === "amber" ? "badge-warn" : "badge-bad");
+      overallEl.className = "badge " + cls;
+      overallEl.textContent = "System: " + h.overall_status.toUpperCase();
+      overallEl.title = h.overall_reason || "";
+    }
+  }
+
+  function updateSummary(s) {
+    setText("ec-r-total", String(s.total_predictions || 0));
+    setText("ec-r-edge", (s.edge_count || 0) + " (" + (s.edge_pct || 0) + "%)");
+    setText("ec-r-cloud", (s.cloud_count || 0) + " (" + (s.cloud_pct || 0) + "%)");
+    setText("ec-r-fail", String(s.cloud_failures || 0));
+    setText("ec-r-fb", String(s.fallback_count || 0));
+
+    setText("ec-p-cloud-lat", fmtMs(s.avg_cloud_latency_ms));
+    setText("ec-p-edge-inf", fmtMs(s.avg_edge_inference_ms));
+    setText("ec-p-cloud-inf", fmtMs(s.avg_cloud_inference_ms));
+    setText("ec-p-avg-rt", fmtMs(s.avg_total_roundtrip_ms));
+    var minMax = (s.min_total_roundtrip_ms !== null && s.max_total_roundtrip_ms !== null)
+      ? fmtMs(s.min_total_roundtrip_ms) + " / " + fmtMs(s.max_total_roundtrip_ms)
+      : "—";
+    setText("ec-p-minmax-rt", minMax);
+
+    if (sourceBadge && s.latest_event && s.latest_event.data_source) {
+      sourceBadge.textContent = "Source: " + s.latest_event.data_source;
+    }
+
+    drawBarChart("ec-chart-dist", ["Local Edge", "Azure Cloud"], [s.edge_count || 0, s.cloud_count || 0], ["#3b82f6", "#10b981"]);
+    drawBarChart("ec-chart-anom", ["Normal", "Anomaly"], [s.normal_count || 0, s.anomaly_count || 0], ["#10b981", "#ef4444"]);
+    drawBarChart(
+      "ec-chart-inf",
+      ["Edge Inf (ms)", "Cloud Inf (ms)"],
+      [s.avg_edge_inference_ms || 0, s.avg_cloud_inference_ms || 0],
+      ["#3b82f6", "#8b5cf6"]
+    );
+    drawWhyChart("ec-chart-why", s.latest_feature_deviations || []);
+  }
+
+  function drawWhyChart(canvasId, devs) {
+    var canvas = document.getElementById(canvasId);
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext("2d");
+    var w = canvas.clientWidth || 320;
+    var h = canvas.clientHeight || Number(canvas.getAttribute("height")) || 240;
+    canvas.width = w;
+    canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+    var fg = getComputedStyle(document.body).color || "#888";
+    if (!devs.length) {
+      ctx.fillStyle = fg;
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Waiting for feature window…", w / 2, h / 2);
+      return;
+    }
+    var maxAbs = Math.max.apply(null, devs.map(function (d) { return Math.abs(d.z_score); }).concat([1]));
+    var rowH = Math.max(8, (h - 16) / devs.length);
+    var midX = w * 0.55;
+    var halfW = w * 0.35;
+    ctx.font = "10px sans-serif";
+    devs.forEach(function (d, i) {
+      var y = 8 + i * rowH;
+      var barW = (Math.abs(d.z_score) / maxAbs) * halfW;
+      var x = d.z_score >= 0 ? midX : midX - barW;
+      ctx.fillStyle = i < 3 ? "#ef4444" : (d.z_score >= 0 ? "#f59e0b" : "#3b82f6");
+      ctx.fillRect(x, y + 1, Math.max(2, barW), Math.max(4, rowH - 3));
+      ctx.fillStyle = fg;
+      ctx.textAlign = "right";
+      ctx.fillText(d.feature, midX - halfW - 4, y + rowH - 2);
+    });
+  }
+
+  function drawConfidenceChart(canvasId, events) {
+    var canvas = document.getElementById(canvasId);
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext("2d");
+    var w = canvas.clientWidth || 320;
+    var h = canvas.clientHeight || Number(canvas.getAttribute("height")) || 180;
+    canvas.width = w;
+    canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+    var pad = 24;
+    var threshY = h - pad - 0.5 * (h - pad * 2);
+    ctx.fillStyle = "rgba(239, 68, 68, 0.12)";
+    ctx.fillRect(pad, pad, w - pad * 2, threshY - pad);
+    ctx.strokeStyle = "rgba(239, 68, 68, 0.7)";
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad, threshY);
+    ctx.lineTo(w - pad, threshY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    var pts = events.map(function (e) { return e.confidence; }).filter(function (v) { return v !== null && v !== undefined; });
+    if (!pts.length) return;
+    ctx.strokeStyle = "#3b82f6";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    pts.forEach(function (v, i) {
+      var x = pad + (i / Math.max(1, pts.length - 1)) * (w - pad * 2);
+      var y = h - pad - Math.min(1, Math.max(0, v)) * (h - pad * 2);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+
+  function drawLiveMetricChart(canvas, series, label, unit) {
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext("2d");
+    var w = canvas.clientWidth || 280;
+    var h = 160;
+    canvas.width = w;
+    canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+
+    var fg = getComputedStyle(document.body).color || "#888";
+    var border = getComputedStyle(document.documentElement).getPropertyValue("--border").trim() || "#d0d7de";
+    var points = (series.values || []).filter(function (point) {
+      return point.value !== null && point.value !== undefined && Number.isFinite(point.value);
+    });
+
+    var padLeft = 44;
+    var padRight = 10;
+    var padTop = 18;
+    var padBottom = 34;
+    ctx.font = "10px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillStyle = fg;
+
+    if (!points.length) {
+      ctx.textAlign = "center";
+      ctx.fillText("Waiting for measurements", w / 2, h / 2);
+      return;
+    }
+
+    var values = points.map(function (point) { return point.value; });
+    var minV = Math.min.apply(null, values);
+    var maxV = Math.max.apply(null, values);
+    if (minV === maxV) {
+      var pad = Math.max(Math.abs(minV) * 0.05, 0.001);
+      minV -= pad;
+      maxV += pad;
+    }
+
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, padTop);
+    ctx.lineTo(padLeft, h - padBottom);
+    ctx.lineTo(w - padRight, h - padBottom);
+    ctx.stroke();
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = fg;
+    ctx.fillText(maxV.toPrecision(4), padLeft - 4, padTop + 8);
+    ctx.fillText(minV.toPrecision(4), padLeft - 4, h - padBottom);
+
+    var categoryColor = series.category === "electrical" ? "#1d4ed8" : (series.category === "mechanical" ? "#7c3aed" : "#0f766e");
+    ctx.strokeStyle = categoryColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    var started = false;
+    points.forEach(function (point, i) {
+      var x = padLeft + (i / Math.max(1, points.length - 1)) * (w - padLeft - padRight);
+      var y = h - padBottom - ((point.value - minV) / (maxV - minV)) * (h - padTop - padBottom);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    });
+    ctx.stroke();
+
+    ctx.fillStyle = fg;
+    ctx.font = "9px sans-serif";
+    ctx.textAlign = "left";
+    var firstTimestamp = points[0].timestamp || "";
+    var lastTimestamp = points[points.length - 1].timestamp || "";
+    ctx.fillText(firstTimestamp.slice(11, 23), padLeft, h - 12);
+    ctx.textAlign = "right";
+    ctx.fillText(lastTimestamp.slice(11, 23), w - padRight, h - 12);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = fg;
+    ctx.fillText(unit, padLeft, 10);
+  }
+
+  function renderLiveHealthMetrics(payload) {
+    var metrics = payload && payload.metrics ? payload.metrics : {};
+    var names = Object.keys(metrics);
+    var status = document.getElementById("ec-metrics-status");
+
+    if (!names.length) {
+      if (status) status.textContent = "Waiting for events…";
+      return;
+    }
+
+    names.forEach(function (featureName) {
+      var metric = metrics[featureName];
+      var containerId = "ec-metrics-" + metric.category;
+      var container = document.getElementById(containerId);
+      if (!container) return;
+
+      var canvasId = "ec-metric-" + featureName;
+      var canvas = document.getElementById(canvasId);
+      if (!canvas) {
+        var box = document.createElement("div");
+        box.className = "ec-health-metric-box";
+        box.innerHTML = '<h4 id="' + canvasId + '-title"></h4><canvas id="' + canvasId + '" aria-label="Live pump health metric"></canvas>';
+        container.appendChild(box);
+        canvas = document.getElementById(canvasId);
+      }
+
+      var validValues = (metric.values || []).filter(function (point) {
+        return point.value !== null && point.value !== undefined && Number.isFinite(point.value);
+      });
+      var latest = validValues.length ? validValues[validValues.length - 1].value : null;
+      var title = document.getElementById(canvasId + '-title');
+      if (title) {
+        title.textContent = metric.label + (latest === null ? " —" : " — " + latest.toPrecision(5) + " " + metric.unit);
+      }
+      drawLiveMetricChart(canvas, metric, metric.label, metric.unit);
+    });
+
+    if (status) {
+      var latestCount = names.reduce(function (count, name) {
+        return count + ((metrics[name].values || []).length ? 1 : 0);
+      }, 0);
+      status.textContent = latestCount ? latestCount + " / 21 metrics have values" : "Waiting for events…";
+    }
+  }
+
+  function updateEvents(events) {
+    if (!events || !events.length) return;
+
+    var cloudLatSeries = events.map(function (e) { return e.cloud_latency_ms; });
+    var rtSeries = events.map(function (e) { return e.total_roundtrip_ms; });
+    var anomSeries = events.map(function (e) { return e.is_anomaly ? 1 : 0; });
+    var routeSeries = events.map(function (e) {
+      return (e.processed_by || "").toUpperCase().indexOf("AZURE") >= 0 ? 1 : 0;
+    });
+
+    drawLineChart("ec-chart-cloud-lat", [{ color: "#f59e0b", data: cloudLatSeries }]);
+    drawLineChart("ec-chart-rt", [{ color: "#3b82f6", data: rtSeries }]);
+    drawLineChart("ec-chart-activity", [{ color: "#ef4444", data: anomSeries }]);
+    drawLineChart("ec-chart-routing", [{ color: "#10b981", data: routeSeries }]);
+    drawConfidenceChart("ec-chart-confidence", events);
+
+    var emptyRow = feedBody.querySelector(".empty-cell");
+    if (emptyRow) feedBody.innerHTML = "";
+
+    events.forEach(function (ev) {
+      if (!ev.timestamp || seenTimestamps.has(ev.timestamp)) return;
+      seenTimestamps.add(ev.timestamp);
+      var tr = document.createElement("tr");
+      var predLabel = ev.is_anomaly === true ? "Anomaly" : (ev.is_anomaly === false ? "Normal" : "—");
+      var confLabel = ev.confidence !== null && ev.confidence !== undefined ? (ev.confidence * 100).toFixed(1) + "%" : "—";
+      tr.innerHTML =
+        "<td>" + ev.timestamp + "</td>" +
+        "<td>" + predLabel + "</td>" +
+        "<td>" + confLabel + "</td>" +
+        "<td>" + (ev.processed_by || "—") + "</td>" +
+        "<td>" + (ev.routing_reason || "—") + "</td>" +
+        "<td>" + fmtMs(ev.total_roundtrip_ms) + "</td>";
+      feedBody.insertBefore(tr, feedBody.firstChild);
+    });
+
+    while (feedBody.children.length > 50) {
+      feedBody.removeChild(feedBody.lastChild);
+    }
+  }
+
+  function updateAlerts(data) {
+    var tbody = document.getElementById("ec-alerts-tbody");
+    if (!tbody) return;
+    var alerts = (data && data.alerts) || [];
+    if (!alerts.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">No alerts recorded.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = "";
+    alerts.slice(0, 20).forEach(function (a) {
+      var tr = document.createElement("tr");
+      var ackHtml = a.acknowledged
+        ? '<span class="badge badge-ok">Acknowledged</span>'
+        : '<button type="button" class="btn btn-secondary ec-ack-btn" data-id="' + a.id + '">Acknowledge</button>';
+      tr.innerHTML =
+        "<td>" + (a.timestamp || "—") + "</td>" +
+        "<td>" + (a.severity || "—") + "</td>" +
+        "<td>" + (a.probability !== undefined ? (a.probability * 100).toFixed(1) + "%" : "—") + "</td>" +
+        "<td>" + (a.acknowledged ? "Acked" : "Open") + "</td>" +
+        "<td>" + ackHtml + "</td>";
+      tbody.appendChild(tr);
+    });
+    tbody.querySelectorAll(".ec-ack-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-id");
+        fetch("/api/alerts/" + id + "/ack", { method: "POST" }).then(pollAll).catch(function () {});
+      });
+    });
+  }
+
+  var cachedHealthMetrics = null;
+  var cachedSummary = null;
+  var cachedEvents = null;
+
+  function pollAll() {
+    fetch("/api/edgecloud/health").then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(updateHealth).catch(function (error) {
+      document.querySelectorAll("[data-ec-health-note]").forEach(function (el) {
+        el.textContent = "Health monitor API failed: " + error.message;
+      });
+    });
+    fetch("/api/edgecloud/summary").then(function (r) { return r.json(); }).then(function (s) {
+      cachedSummary = s;
+      updateSummary(s);
+    }).catch(function () {});
+    fetch("/api/alerts").then(function (r) { return r.json(); }).then(updateAlerts).catch(function () {});
+    fetch("/api/edgecloud/health-metrics?limit=60").then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (payload) {
+      cachedHealthMetrics = payload;
+      renderLiveHealthMetrics(payload);
+    }).catch(function (error) {
+      var status = document.getElementById("ec-metrics-status");
+      if (status) status.textContent = "Health metrics unavailable: " + error.message;
+    });
+    fetch("/api/edgecloud/events?limit=60").then(function (r) { return r.json(); }).then(function (d) {
+      cachedEvents = d.events || [];
+      updateEvents(cachedEvents);
+    }).catch(function () {});
+  }
+
+  window.addEventListener("resize", function () {
+    var tab = document.getElementById("tab-edgecloud");
+    if (!tab || tab.hidden) return;
+    if (cachedHealthMetrics) renderLiveHealthMetrics(cachedHealthMetrics);
+    if (cachedSummary) updateSummary(cachedSummary);
+    if (cachedEvents) updateEvents(cachedEvents);
+  });
+
+  if (startBtn) {
+    startBtn.addEventListener("click", function () {
+      fetch("/api/edgecloud/stream/start", { method: "POST" }).then(pollAll).catch(function () {});
+    });
+  }
+  if (stopBtn) {
+    stopBtn.addEventListener("click", function () {
+      fetch("/api/edgecloud/stream/stop", { method: "POST" }).then(pollAll).catch(function () {});
+    });
+  }
+
+  pollAll();
+  pollTimer = window.setInterval(pollAll, 2000);
+})();

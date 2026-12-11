@@ -54,6 +54,7 @@
     <nav class="section-nav" aria-label="Dashboard tabs">
       <div class="container nav-scroll" role="tablist">
         <button type="button" class="tab-btn active" role="tab" id="btn-tab-diagnosis" data-tab="tab-diagnosis" aria-controls="tab-diagnosis" aria-selected="true">Live Diagnosis</button>
+        <button type="button" class="tab-btn" role="tab" id="btn-tab-edgecloud" data-tab="tab-edgecloud" aria-controls="tab-edgecloud" aria-selected="false">Edge–Cloud Monitoring</button>
         <button type="button" class="tab-btn" role="tab" id="btn-tab-evaluation" data-tab="tab-evaluation" aria-controls="tab-evaluation" aria-selected="false">Model Evaluation</button>
         <button type="button" class="tab-btn" role="tab" id="btn-tab-system" data-tab="tab-system" aria-controls="tab-system" aria-selected="false">System &amp; Limits</button>
       </div>
@@ -63,6 +64,24 @@
   <main id="main-content" class="container">
 
   <div class="tab-panel main-grid" id="tab-diagnosis" role="tabpanel" aria-labelledby="btn-tab-diagnosis">
+    <section id="sec-live-connectivity" class="panel span-full" aria-labelledby="h-live-connectivity">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-live-connectivity">Edge–Cloud Live Status</h2>
+          <p class="panel-desc">Service reachability and latest decision-engine state, refreshed every 2 seconds.</p>
+        </div>
+        <span class="badge badge-neutral" data-ec-engine-status>Engine: checking…</span>
+      </div>
+      <div class="kpi-grid ec-kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Local Edge Service</div><div class="kpi-value" data-ec-health="ec-h-edge">Checking…</div></div>
+        <div class="kpi-card"><div class="kpi-label">Azure Cloud Service</div><div class="kpi-value" data-ec-health="ec-h-cloud">Checking…</div></div>
+        <div class="kpi-card"><div class="kpi-label">Cloud Connectivity</div><div class="kpi-value" data-ec-health="ec-h-conn">Checking…</div></div>
+        <div class="kpi-card"><div class="kpi-label">Current Processing</div><div class="kpi-value" data-ec-health="ec-h-proc">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Recent Cloud Failures</div><div class="kpi-value" data-ec-health="ec-h-fail">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Fallback Active</div><div class="kpi-value" data-ec-health="ec-h-fb">—</div></div>
+      </div>
+      <p class="ec-health-note" data-ec-health-note role="status" aria-live="polite">Checking configured service endpoints…</p>
+    </section>
 <section id="sec-compare" class="panel span-full" aria-labelledby="h-compare">
       <div class="panel-head">
         <div>
@@ -292,6 +311,163 @@
       <p class="chart-caption">
         Routing counts and latency trends across SQLite <code>events</code> (<code>dashboard</code> + imported <code>engine</code> rows). Acknowledgements persist in SQLite.
       </p>
+    </section>
+  </div>
+
+  <div class="tab-panel main-grid" id="tab-edgecloud" role="tabpanel" aria-labelledby="btn-tab-edgecloud" hidden>
+    <section id="sec-ec-controls" class="panel span-full" aria-labelledby="h-ec-controls">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-ec-controls">Edge–Cloud Continuous Monitoring</h2>
+          <p class="panel-sub">Live predictions, routing decisions, and performance metrics from <code>data/decision_events.csv</code></p>
+        </div>
+        <div class="ec-control-actions">
+          <span class="badge badge-neutral" id="ec-engine-status" data-ec-engine-status>Engine: checking…</span>
+          <span class="badge badge-neutral" id="ec-data-source">Source: —</span>
+          <button type="button" class="btn btn-primary" id="ec-start-btn">Start Stream</button>
+          <button type="button" class="btn btn-secondary" id="ec-stop-btn">Stop Stream</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-ec-health" class="panel span-full" aria-labelledby="h-ec-health">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-ec-health">Service Health &amp; Connectivity</h2>
+        </div>
+        <span class="badge badge-neutral" id="ec-overall-health">System: Checking…</span>
+      </div>
+      <div class="kpi-grid ec-kpi-grid" id="ec-health-grid">
+        <div class="kpi-card"><div class="kpi-label">Local Edge Service</div><div class="kpi-value" id="ec-h-edge" data-ec-health="ec-h-edge">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Azure Cloud Service</div><div class="kpi-value" id="ec-h-cloud" data-ec-health="ec-h-cloud">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Cloud Connectivity</div><div class="kpi-value" id="ec-h-conn" data-ec-health="ec-h-conn">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Current Processing</div><div class="kpi-value" id="ec-h-proc" data-ec-health="ec-h-proc">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Recent Cloud Failures</div><div class="kpi-value" id="ec-h-fail" data-ec-health="ec-h-fail">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Fallback Active</div><div class="kpi-value" id="ec-h-fb" data-ec-health="ec-h-fb">—</div></div>
+      </div>
+      <p class="ec-health-note" data-ec-health-note role="status" aria-live="polite">Checking configured service endpoints…</p>
+    </section>
+
+    <section id="sec-ec-routing-kpis" class="panel span-full" aria-labelledby="h-ec-routing">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-ec-routing">Routing Statistics</h2>
+        </div>
+      </div>
+      <div class="kpi-grid ec-kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Total Predictions</div><div class="kpi-value" id="ec-r-total">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Local Edge</div><div class="kpi-value" id="ec-r-edge">0 (0%)</div></div>
+        <div class="kpi-card"><div class="kpi-label">Azure Cloud</div><div class="kpi-value" id="ec-r-cloud">0 (0%)</div></div>
+        <div class="kpi-card"><div class="kpi-label">Cloud Failures</div><div class="kpi-value" id="ec-r-fail">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Edge Fallbacks</div><div class="kpi-value" id="ec-r-fb">0</div></div>
+      </div>
+    </section>
+
+    <section id="sec-ec-perf-kpis" class="panel span-full" aria-labelledby="h-ec-perf">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-ec-perf">Performance Metrics</h2>
+        </div>
+      </div>
+      <div class="kpi-grid ec-kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Avg Cloud Latency</div><div class="kpi-value" id="ec-p-cloud-lat">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Avg Edge Inference</div><div class="kpi-value" id="ec-p-edge-inf">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Avg Cloud Inference</div><div class="kpi-value" id="ec-p-cloud-inf">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Avg Response Time</div><div class="kpi-value" id="ec-p-avg-rt">—</div></div>
+        <div class="kpi-card"><div class="kpi-label">Min / Max Response</div><div class="kpi-value" id="ec-p-minmax-rt">—</div></div>
+      </div>
+    </section>
+
+    <section id="sec-ec-charts" class="panel span-full" aria-labelledby="h-ec-charts">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-ec-charts">Edge–Cloud Telemetry Visualizations</h2>
+        </div>
+      </div>
+      <div class="ec-charts-grid">
+        <div class="ec-chart-box"><h3>Live Anomaly Confidence (Threshold &gt; 0.50)</h3><canvas id="ec-chart-confidence" height="180"></canvas></div>
+        <div class="ec-chart-box"><h3>Why Was It Flagged? (21-Feature Baseline Deviation)</h3><canvas id="ec-chart-why" height="240"></canvas></div>
+        <div class="ec-chart-box"><h3>Edge vs Cloud Distribution</h3><canvas id="ec-chart-dist" height="180"></canvas></div>
+        <div class="ec-chart-box"><h3>Anomaly vs Normal Distribution</h3><canvas id="ec-chart-anom" height="180"></canvas></div>
+        <div class="ec-chart-box"><h3>Cloud Latency Over Time (ms)</h3><canvas id="ec-chart-cloud-lat" height="180"></canvas></div>
+        <div class="ec-chart-box"><h3>Total Response Time Over Time (ms)</h3><canvas id="ec-chart-rt" height="180"></canvas></div>
+        <div class="ec-chart-box"><h3>Edge vs Cloud Inference Time (ms)</h3><canvas id="ec-chart-inf" height="180"></canvas></div>
+        <div class="ec-chart-box"><h3>Prediction Activity Over Time</h3><canvas id="ec-chart-activity" height="180"></canvas></div>
+        <div class="ec-chart-box span-full"><h3>Routing Decisions Over Time</h3><canvas id="ec-chart-routing" height="160"></canvas></div>
+      </div>
+    </section>
+
+    <section id="sec-ec-pump-metrics" class="panel span-full" aria-labelledby="h-ec-pump-metrics">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-ec-pump-metrics">Live Pump Health Metrics</h2>
+          <p class="panel-sub">Actual 21-feature values from <code>data/decision_events.csv</code>, rolling over the latest 60 decision-engine windows.</p>
+        </div>
+        <span class="badge badge-neutral" id="ec-metrics-status">Waiting for events…</span>
+      </div>
+      <div class="ec-metric-group">
+        <h3>Vibration</h3>
+        <div class="ec-health-metrics-grid" id="ec-metrics-vibration"></div>
+      </div>
+      <div class="ec-metric-group">
+        <h3>Electrical</h3>
+        <div class="ec-health-metrics-grid" id="ec-metrics-electrical"></div>
+      </div>
+      <div class="ec-metric-group">
+        <h3>Mechanical and Bearing</h3>
+        <div class="ec-health-metrics-grid" id="ec-metrics-mechanical"></div>
+      </div>
+    </section>
+
+    <section id="sec-ec-alerts" class="panel span-full" aria-labelledby="h-ec-alerts">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-ec-alerts">System Alerts</h2>
+          <p class="panel-sub">Persisted SQLite alerts with acknowledgement</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" id="ec-alerts-table">
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Severity</th>
+              <th>Confidence</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="ec-alerts-tbody">
+            <tr><td colspan="5" class="empty-cell">No alerts recorded.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="sec-ec-feed" class="panel span-full" aria-labelledby="h-ec-feed">
+      <div class="panel-head">
+        <div>
+          <h2 id="h-ec-feed">Live Prediction Feed</h2>
+          <p class="panel-sub">Newest predictions appear at the top automatically</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" id="ec-feed-table">
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Prediction</th>
+              <th>Confidence</th>
+              <th>Processed By</th>
+              <th>Routing Reason</th>
+              <th>Response Time</th>
+            </tr>
+          </thead>
+          <tbody id="ec-feed-tbody">
+            <tr><td colspan="6" class="empty-cell">Waiting for decision-engine events…</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </div>
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import joblib
 import numpy as np
@@ -58,6 +59,34 @@ def test_artifacts_integrity():
     assert "scale_free" in real_bundle
 
 
+def test_synthetic_baseline_coerces_invalid_csv_values(tmp_path):
+    feature_a, feature_b = FEATURE_NAMES[:2]
+    csv_path = tmp_path / "mixed_features.csv"
+    pd.DataFrame(
+        {
+            "label": ["0", "0", "1"],
+            feature_a: ["1.0", "not-a-number", "99"],
+            feature_b: ["2", "4", "100"],
+        }
+    ).to_csv(csv_path, index=False)
+
+    baseline = adapter._compute_synthetic_healthy_baseline(csv_path)
+
+    assert baseline is not None
+    assert baseline[feature_a] == (1.0, 0.0)
+    assert baseline[feature_b] == (3.0, 1.0)
+    assert len(baseline) == 2
+
+
+def test_synthetic_baseline_handles_missing_label_and_features(tmp_path):
+    csv_path = tmp_path / "missing_columns.csv"
+    pd.DataFrame({"not_label": [0], FEATURE_NAMES[0]: [1.0]}).to_csv(csv_path, index=False)
+    assert adapter._compute_synthetic_healthy_baseline(csv_path) is None
+
+    pd.DataFrame({"label": [0], FEATURE_NAMES[0]: ["invalid"]}).to_csv(csv_path, index=False)
+    assert adapter._compute_synthetic_healthy_baseline(csv_path) is None
+
+
 def test_real_adapter_against_training_table_if_present():
     nln_csv = ML_DIR / "data" / "nln_features.csv"
     if not nln_csv.is_file():
@@ -89,6 +118,74 @@ def test_results_match_report_files_and_redact_secrets(client):
     assert "4tu.nl" not in raw_text
     assert "nln_index_facts" in data
     assert "url" not in (data["nln_index_facts"] or {})
+
+
+def test_dashboard_serves_ui_assets_without_exposing_backend_or_runtime_files(client):
+    assert client.get("/dashboard/").status_code == 200
+    assert client.get("/dashboard/app.js").status_code == 200
+    assert client.get("/dashboard/style.css").status_code == 200
+    assert client.get("/dashboard/server.py").status_code == 404
+    assert client.get("/dashboard/adapter.py").status_code == 404
+    assert client.get("/dashboard/data/edgesense.db").status_code == 404
+
+
+def test_edgecloud_health_reports_wrong_service_identity(client, monkeypatch):
+    local_url = "http://edge-host:8001/predict"
+    cloud_url = "http://cloud-host:8002/predict"
+    monkeypatch.setattr(server, "_local_edge_url", lambda: local_url)
+    monkeypatch.setattr(server, "_cloud_url", lambda: cloud_url)
+    monkeypatch.setattr(server, "_read_decision_csv_rows", lambda limit: [])
+    monkeypatch.setattr(server, "_is_engine_running", lambda: (False, None))
+    responses = {
+        "http://edge-host:8001/": Mock(
+            status_code=200,
+            json=Mock(return_value={"status": "ok", "location": "LOCAL_EDGE"}),
+        ),
+        "http://cloud-host:8002/": Mock(
+            status_code=200,
+            json=Mock(return_value={"status": "ok", "location": "LOCAL_EDGE"}),
+        ),
+    }
+    monkeypatch.setattr(server.requests, "get", lambda url, timeout: responses[url])
+
+    health = client.get("/api/edgecloud/health").json()
+
+    assert health["local_edge_available"] is True
+    assert health["azure_cloud_available"] is False
+    assert health["azure_cloud_endpoint"] == cloud_url
+    assert health["azure_cloud_error"] == "Expected AZURE_CLOUD, got LOCAL_EDGE"
+
+
+def test_edgecloud_health_metrics_include_all_features_and_missing_values(client, tmp_path, monkeypatch):
+    csv_path = tmp_path / "decision_events.csv"
+    monkeypatch.setenv("EDGESENSE_DECISION_CSV", str(csv_path))
+    feature_names = [
+        "vib_rms", "vib_peak", "vib_crest", "vib_kurtosis", "vib_skew",
+        "vib_band_low", "vib_band_high", "vib_centroid", "vib_entropy", "vib_dom_freq",
+        "cur_rms", "cur_unbalance", "cur_thd", "cur_sideband_ratio", "volt_unbalance",
+        "shaft_hz", "vib_h1", "vib_h2", "vib_h3", "vib_bpfo_band", "vib_bpfi_band",
+    ]
+    import csv
+    with csv_path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=["timestamp", *feature_names])
+        writer.writeheader()
+        writer.writerow({"timestamp": "2026-12-11T10:00:00.000+00:00", **{name: index + 0.1 for index, name in enumerate(feature_names)}})
+        writer.writerow({"timestamp": "2026-12-11T10:00:01.000+00:00", **{name: "" if name == "vib_skew" else index + 1.1 for index, name in enumerate(feature_names)}})
+
+    response = client.get("/api/edgecloud/health-metrics?limit=60")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["count"] == 2
+    assert payload["source"] == "data/decision_events.csv"
+    assert len(payload["metrics"]) == 21
+    assert payload["metrics"]["vib_rms"]["values"] == [
+        {"timestamp": "2026-12-11T10:00:00.000+00:00", "value": 0.1},
+        {"timestamp": "2026-12-11T10:00:01.000+00:00", "value": 1.1},
+    ]
+    assert payload["metrics"]["vib_skew"]["values"] == [
+        {"timestamp": "2026-12-11T10:00:00.000+00:00", "value": 4.1},
+    ]
 
 
 def test_predict_and_compare_both_models(client):

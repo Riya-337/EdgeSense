@@ -1,4 +1,5 @@
 import csv
+import math
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -12,6 +13,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PredictionEventTests(unittest.TestCase):
+    def test_all_simulation_csv_features_are_finite_numbers(self):
+        source = ROOT / "edgesense_ml" / "simulated_features.csv"
+        with source.open(newline="") as stream:
+            for row_number, row in enumerate(csv.DictReader(stream), start=2):
+                try:
+                    features = simulation_payload(row)["features"]
+                except (TypeError, ValueError) as exc:
+                    self.fail(f"Invalid feature in simulated_features.csv row {row_number}: {exc}")
+                self.assertTrue(
+                    all(math.isfinite(value) for value in features.values()),
+                    f"Non-finite feature in simulated_features.csv row {row_number}",
+                )
+
     def test_synthetic_prediction_contains_all_features_and_ground_truth(self):
         source = ROOT / "edgesense_ml" / "simulated_features.csv"
         with source.open(newline="") as stream:

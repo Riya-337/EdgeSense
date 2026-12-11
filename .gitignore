@@ -1,12 +1,7 @@
 edgesense-cloud-new.tar
-<<<<<<< HEAD
-dashboard/data/
 
 __pycache__/
-=======
-
->>>>>>> 4e73f2e (.)
-
-
-
 /edgecloud/cloudkey.pem
+venv/
+.venv/
+env/

@@ -1307,3 +1307,119 @@ input[type="number"] {
     width: 100%;
   }
 }
+
+/* Edge-Cloud Monitoring Tab */
+.ec-control-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ec-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.ec-health-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent-normal);
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.ec-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.ec-chart-box {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: var(--surface);
+}
+
+.ec-chart-box.span-full {
+  grid-column: 1 / -1;
+}
+
+.ec-chart-box h3 {
+  margin: 0 0 8px 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ec-chart-box canvas {
+  width: 100%;
+  display: block;
+}
+
+.ec-metric-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.ec-metric-group h3 {
+  margin: 4px 0 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.ec-health-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.ec-health-metric-box {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 12px 14px;
+}
+
+.ec-health-metric-box h4 {
+  margin: 0 0 8px 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ec-health-metric-box canvas {
+  width: 100%;
+  height: 160px;
+  display: block;
+}
+
+.ec-kpi-grid .kpi-value {
+  font-variant-numeric: tabular-nums;
+}
+
+#ec-alerts-table td,
+#ec-alerts-table th,
+#ec-feed-table td,
+#ec-feed-table th {
+  padding: 8px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+#ec-alerts-table tbody tr:hover,
+#ec-feed-table tbody tr:hover {
+  background: var(--surface-alt, rgba(128, 128, 128, 0.08));
+}

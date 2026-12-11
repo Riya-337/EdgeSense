@@ -1,6 +1,8 @@
 import csv
+import fcntl
 import json
 import os
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,7 +17,48 @@ CLOUD_URL = os.getenv("CLOUD_URL", "http://20.204.11.46:8002/predict")
 DEFAULT_SIMULATION_DATA = Path(__file__).resolve().parent.parent / "edgesense_ml" / "simulated_features.csv"
 if not DEFAULT_SIMULATION_DATA.is_file():
     DEFAULT_SIMULATION_DATA = Path(__file__).resolve().parent / "edgesense_ml" / "simulated_features.csv"
+DEFAULT_DECISION_CSV = Path(__file__).resolve().parent.parent / "data" / "decision_events.csv"
+DEFAULT_LOCK_FILE = Path(__file__).resolve().parent.parent / "data" / ".decision_engine.lock"
 SIMULATION_METADATA = {"label", "fault", "severity", "speed", "condition", "hum"}
+
+FEATURE_COLUMNS = [
+    "vib_rms",
+    "vib_peak",
+    "vib_crest",
+    "vib_kurtosis",
+    "vib_skew",
+    "vib_band_low",
+    "vib_band_high",
+    "vib_centroid",
+    "vib_entropy",
+    "vib_dom_freq",
+    "cur_rms",
+    "cur_unbalance",
+    "cur_thd",
+    "cur_sideband_ratio",
+    "volt_unbalance",
+    "shaft_hz",
+    "vib_h1",
+    "vib_h2",
+    "vib_h3",
+    "vib_bpfo_band",
+    "vib_bpfi_band",
+]
+
+CSV_COLUMNS = [
+    "timestamp",
+    *FEATURE_COLUMNS,
+    "is_anomaly",
+    "confidence",
+    "ground_truth",
+    "processed_by",
+    "routing_target",
+    "routing_reason",
+    "cloud_latency_ms",
+    "inference_time_ms",
+    "total_roundtrip_ms",
+    "data_source",
+]
 
 MAX_LATENCY_THRESHOLD_MS = 100.0  # If Cloud latency > 100ms, fall back to Local
 EMERGENCY_VIB_THRESHOLD = 9.0    # Critical emergency -> Immediate local safety action
@@ -90,6 +133,57 @@ class EdgeSenseDecisionEngine:
             pass
 
     @staticmethod
+    def _log_csv_event(event: dict[str, Any]) -> None:
+        csv_env = os.getenv("EDGESENSE_DECISION_CSV")
+        csv_path = Path(csv_env) if csv_env else DEFAULT_DECISION_CSV
+        try:
+            csv_path.parent.mkdir(parents=True, exist_ok=True)
+            features = event.get("features") or {}
+            gt = event.get("ground_truth")
+            if isinstance(gt, dict):
+                gt_val = gt.get("label", "")
+            elif gt is not None:
+                gt_val = gt
+            else:
+                gt_val = ""
+
+            cloud_lat = event.get("cloud_latency_ms")
+            if cloud_lat is None or (isinstance(cloud_lat, (int, float)) and cloud_lat >= 9999.0):
+                cloud_lat_str = ""
+            else:
+                cloud_lat_str = cloud_lat
+
+            row = {
+                "timestamp": event.get("timestamp", ""),
+                **{col: features.get(col, "") for col in FEATURE_COLUMNS},
+                "is_anomaly": "" if event.get("anomaly_detected") is None else event.get("anomaly_detected"),
+                "confidence": "" if event.get("anomaly_probability") is None else event.get("anomaly_probability"),
+                "ground_truth": "" if gt_val is None else gt_val,
+                "processed_by": event.get("processing_location") or "",
+                "routing_target": event.get("routing_decision") or "",
+                "routing_reason": event.get("routing_reason") or "",
+                "cloud_latency_ms": cloud_lat_str,
+                "inference_time_ms": "" if event.get("inference_time_ms") is None else event.get("inference_time_ms"),
+                "total_roundtrip_ms": "" if event.get("total_round_trip_time_ms") is None else event.get("total_round_trip_time_ms"),
+                "data_source": event.get("data_source") or "",
+            }
+
+            with csv_path.open("a", encoding="utf-8", newline="") as fh:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                try:
+                    fh.seek(0, os.SEEK_END)
+                    write_header = fh.tell() == 0
+                    writer = csv.DictWriter(fh, fieldnames=CSV_COLUMNS)
+                    if write_header:
+                        writer.writeheader()
+                    writer.writerow(row)
+                    fh.flush()
+                finally:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        except Exception:
+            pass
+
+    @staticmethod
     def _attach_event(
         prediction: dict[str, Any],
         sensor_payload: dict[str, Any],
@@ -108,6 +202,7 @@ class EdgeSenseDecisionEngine:
         )
         prediction["event"] = event
         EdgeSenseDecisionEngine._log_event(event)
+        EdgeSenseDecisionEngine._log_csv_event(event)
         return prediction
 
     def process_telemetry(self, sensor_payload: dict[str, Any]) -> dict[str, Any]:
@@ -200,22 +295,52 @@ def simulation_payload(row: dict[str, str]) -> dict[str, Any]:
     return {"features": features, "simulation": metadata, "data_source": "synthetic"}
 
 
-def run_simulation(source: Path, interval: float, limit: int) -> None:
+def _acquire_instance_lock(lock_path: Path = DEFAULT_LOCK_FILE):
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fh = lock_path.open("w", encoding="utf-8")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.close()
+        return None
+    fh.write(f"{os.getpid()}\n")
+    fh.flush()
+    return fh
+
+
+def run_simulation(source: Path, interval: float, limit: int, loop: bool = False) -> None:
+    lock_fh = _acquire_instance_lock()
+    if lock_fh is None:
+        print("Another EdgeSense decision engine instance is already running.", file=sys.stderr)
+        sys.exit(1)
+
     engine = EdgeSenseDecisionEngine()
     print("EdgeSense live simulation replay (synthetic data; one CSV row represents a 1-second window)")
     print(f"Source: {source}")
     print(f"Cloud latency limit: {MAX_LATENCY_THRESHOLD_MS} ms")
 
-    with source.open(newline="") as stream:
-        rows = csv.DictReader(stream)
-        for iteration, row in enumerate(rows, start=1):
-            started = time.monotonic()
-            payload = simulation_payload(row)
-            out = engine.process_telemetry(payload)
-            print(json.dumps(out["event"], allow_nan=False))
-            if limit and iteration >= limit:
+    try:
+        iteration = 0
+        while True:
+            with source.open(newline="") as stream:
+                rows = csv.DictReader(stream)
+                for row in rows:
+                    iteration += 1
+                    started = time.monotonic()
+                    payload = simulation_payload(row)
+                    out = engine.process_telemetry(payload)
+                    print(json.dumps(out["event"], allow_nan=False))
+                    if limit and iteration >= limit:
+                        return
+                    time.sleep(max(0.0, interval - (time.monotonic() - started)))
+            if not loop:
                 break
-            time.sleep(max(0.0, interval - (time.monotonic() - started)))
+    finally:
+        try:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+            lock_fh.close()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
@@ -225,7 +350,8 @@ if __name__ == "__main__":
     parser.add_argument("--source", type=Path, default=DEFAULT_SIMULATION_DATA)
     parser.add_argument("--interval", type=float, default=1.0, help="seconds between simulated windows")
     parser.add_argument("--limit", type=int, default=0, help="stop after this many rows (0 means the whole file)")
+    parser.add_argument("--loop", action="store_true", help="loop continuously over the source CSV")
     arguments = parser.parse_args()
     if arguments.interval < 0 or arguments.limit < 0:
         parser.error("--interval and --limit must be non-negative")
-    run_simulation(arguments.source, arguments.interval, arguments.limit)
+    run_simulation(arguments.source, arguments.interval, arguments.limit, loop=arguments.loop)

@@ -9,8 +9,19 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-MODEL_PATH = Path(os.environ.get("MODEL_PATH", str(Path(__file__).with_name("model.joblib"))))
+SERVICE_DIR = Path(__file__).resolve().parent
+PACKAGED_MODEL_PATH = SERVICE_DIR / "model.joblib"
+REPOSITORY_MODEL_PATH = SERVICE_DIR.parent / "edgesense_ml" / "model.joblib"
+DEFAULT_MODEL_PATH = (
+    PACKAGED_MODEL_PATH if PACKAGED_MODEL_PATH.is_file() else REPOSITORY_MODEL_PATH
+)
+MODEL_PATH = Path(os.environ.get("MODEL_PATH", str(DEFAULT_MODEL_PATH))).expanduser().resolve()
 SERVICE_LOCATION = os.environ.get("SERVICE_LOCATION", "LOCAL_EDGE")
+
+if not MODEL_PATH.is_file():
+    raise FileNotFoundError(
+        f"Model artifact not found at {MODEL_PATH}; set MODEL_PATH to a valid model.joblib file."
+    )
 
 bundle = joblib.load(MODEL_PATH)
 model = bundle["model"]
