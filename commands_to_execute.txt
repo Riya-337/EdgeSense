@@ -26,9 +26,8 @@ ssh -i edgecloud/cloudkey.pem cloudvm@20.204.11.46
 On the Azure VM:
 
 ```bash
-cd ~/EdgeSense
-sudo docker rm -f cloud_ml_new
-sudo env SERVICE_LOCATION=AZURE_CLOUD PORT=8002 docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
+
+sudo docker start cloud_ml_new 2>/dev/null || true && sudo docker ps && curl -fsS http://localhost:8002/
 sudo docker ps
 curl -fsS http://localhost:8002/
 ```
