@@ -8,7 +8,8 @@ sudo systemctl start docker
 docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
 docker ps
 curl -fsS http://localhost:8001/
-curl -fsS http://localhost:8001/predict
+FEATURES=$(docker exec edgesense_local_ml python -c 'import json,joblib; print(json.dumps({name:0.0 for name in joblib.load("/app/model_real.joblib")["features"]}))')
+curl -fsS -X POST http://localhost:8001/predict -H 'Content-Type: application/json' -d "{\"features\":${FEATURES},\"model_mode\":\"real\"}"
 ```
 
 The health URL is `http://localhost:8001/`, not `/predict`.
@@ -17,6 +18,8 @@ The health URL is `http://localhost:8001/`, not `/predict`.
 
 ```bash
 cd ~/EdgeSense
+scp -i edgecloud/cloudkey.pem edgecloud/ml_service.py edgecloud/decision_engine.py edgecloud/Dockerfile edgecloud/docker-compose.yml edgecloud/requirements.txt cloudvm@20.204.11.46:~/EdgeSense/edgecloud/
+scp -i edgecloud/cloudkey.pem edgesense_ml/model_real.joblib edgesense_ml/model.joblib edgesense_ml/simulated_features.csv cloudvm@20.204.11.46:~/EdgeSense/edgesense_ml/
 ssh -i edgecloud/cloudkey.pem cloudvm@20.204.11.46
 ```
 
@@ -24,7 +27,8 @@ On the Azure VM:
 
 ```bash
 cd ~/EdgeSense
-SERVICE_LOCATION=AZURE_CLOUD PORT=8002 docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
+sudo docker rm -f cloud_ml_new
+sudo env SERVICE_LOCATION=AZURE_CLOUD PORT=8002 docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
 sudo docker ps
 curl -fsS http://localhost:8002/
 ```
@@ -33,7 +37,16 @@ Expected: `"location":"AZURE_CLOUD"`.
 
 Azure network security must allow inbound TCP port `8002`.
 
+After exiting the Azure SSH session, verify cloud inference from the local shell:
+
+```bash
+FEATURES=$(docker exec edgesense_local_ml python -c 'import json,joblib; print(json.dumps({name:0.0 for name in joblib.load("/app/model_real.joblib")["features"]}))')
+curl -fsS -X POST http://20.204.11.46:8002/predict -H 'Content-Type: application/json' -d "{\"features\":${FEATURES},\"model_mode\":\"real\"}"
+```
+
 **Terminal 3: Decision engine**
+
+The engine replays `edgesense_ml/simulated_features.csv`, expands each row to the 96 real-model inputs, and labels events `real_model_sim_stream`. This is simulated telemetry evaluated by `model_real.joblib`; no NLN-EMP download is required.
 
 ```bash
 cd ~/EdgeSense
@@ -45,7 +58,9 @@ LOCAL_EDGE_URL=http://localhost:8001/predict \
 The loop is continuous. Stop it with `Ctrl+C`. For a one-off run:
 
 ```bash
-./venv/bin/python edgecloud/decision_engine.py --limit 30
+CLOUD_URL=http://20.204.11.46:8002/predict \
+LOCAL_EDGE_URL=http://localhost:8001/predict \
+./venv/bin/python edgecloud/decision_engine.py --limit 5
 ```
 
 **Terminal 4: Dashboard**
@@ -54,6 +69,9 @@ The loop is continuous. Stop it with `Ctrl+C`. For a one-off run:
 cd ~/EdgeSense
 ./venv/bin/python -m uvicorn dashboard.server:app --host 127.0.0.1 --port 8000
 ```
+
+if univorn is in use
+fuser -k 8000/tcp 2>/dev/null || pkill -f "uvicorn dashboard.server:app" || true
 
 Open:
 
@@ -124,7 +142,8 @@ sudo systemctl start docker
 docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
 docker ps
 curl -fsS http://localhost:8001/
-curl -fsS http://localhost:8001/predict
+FEATURES=$(docker exec edgesense_local_ml python -c 'import json,joblib; print(json.dumps({name:0.0 for name in joblib.load("/app/model_real.joblib")["features"]}))')
+curl -fsS -X POST http://localhost:8001/predict -H 'Content-Type: application/json' -d "{\"features\":${FEATURES},\"model_mode\":\"real\"}"
 ```
 
 The health endpoint is `http://localhost:8001/`.
@@ -135,6 +154,8 @@ From Windows WSL:
 
 ```bash
 cd ~/EdgeSense
+scp -i edgecloud/cloudkey.pem edgecloud/ml_service.py edgecloud/decision_engine.py edgecloud/Dockerfile edgecloud/docker-compose.yml edgecloud/requirements.txt cloudvm@20.204.11.46:~/EdgeSense/edgecloud/
+scp -i edgecloud/cloudkey.pem edgesense_ml/model_real.joblib edgesense_ml/model.joblib edgesense_ml/simulated_features.csv cloudvm@20.204.11.46:~/EdgeSense/edgesense_ml/
 ssh -i edgecloud/cloudkey.pem cloudvm@20.204.11.46
 ```
 
@@ -142,7 +163,8 @@ On the Azure VM:
 
 ```bash
 cd ~/EdgeSense
-SERVICE_LOCATION=AZURE_CLOUD PORT=8002 docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
+sudo docker rm -f cloud_ml_new
+sudo env SERVICE_LOCATION=AZURE_CLOUD PORT=8002 docker compose -f edgecloud/docker-compose.yml up -d --build edge-ml-service
 sudo docker ps
 curl -fsS http://localhost:8002/
 ```
@@ -155,7 +177,16 @@ Expected response field:
 
 Allow inbound TCP port `8002` in the Azure Network Security Group.
 
+After exiting the Azure SSH session, verify cloud inference from the local WSL shell:
+
+```bash
+FEATURES=$(docker exec edgesense_local_ml python -c 'import json,joblib; print(json.dumps({name:0.0 for name in joblib.load("/app/model_real.joblib")["features"]}))')
+curl -fsS -X POST http://20.204.11.46:8002/predict -H 'Content-Type: application/json' -d "{\"features\":${FEATURES},\"model_mode\":\"real\"}"
+```
+
 **Terminal 3: Decision Engine**
+
+The engine replays `edgesense_ml/simulated_features.csv`, expands each row to the 96 real-model inputs, and labels events `real_model_sim_stream`. This is simulated telemetry evaluated by `model_real.joblib`; no NLN-EMP download is required.
 
 ```bash
 cd ~/EdgeSense
@@ -170,7 +201,9 @@ One-off run:
 
 ```bash
 cd ~/EdgeSense
-./venv/bin/python edgecloud/decision_engine.py --limit 30
+CLOUD_URL=http://20.204.11.46:8002/predict \
+LOCAL_EDGE_URL=http://localhost:8001/predict \
+./venv/bin/python edgecloud/decision_engine.py --limit 5
 ```
 
 **Terminal 4: Dashboard**

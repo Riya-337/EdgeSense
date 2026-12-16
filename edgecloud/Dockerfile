@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 COPY edgecloud/ml_service.py /app/ml_service.py
 COPY edgecloud/decision_engine.py /app/decision_engine.py
 COPY edgesense_ml/model.joblib /app/model.joblib
+COPY edgesense_ml/model_real.joblib /app/model_real.joblib
 COPY edgesense_ml/simulated_features.csv /app/edgesense_ml/simulated_features.csv
 
 EXPOSE 8001 8002

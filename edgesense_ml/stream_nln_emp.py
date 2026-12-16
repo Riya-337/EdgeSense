@@ -121,7 +121,7 @@ def process(mod, setup, speed, cond, chans, f0s):
 
 def stream(outdir, workers, max_conditions):
     idx = json.loads((HERE / "nln_emp_index.json").read_text())
-    outdir = Path(outdir); outdir.mkdir(exist_ok=True)
+    outdir = Path(outdir); outdir.mkdir(parents=True, exist_ok=True)
     head = {"Electric": ["setup", "speed", "cond", "rep", "win", "f0"] + ELEC_FEATURES,
             "Vibration": ["setup", "speed", "cond", "rep", "win", "shaft_hz"] + VIB15
                          + [f"ch{k}_{n}" for k in range(1, 6) for n in VIB15] + CORE_FEATURES}

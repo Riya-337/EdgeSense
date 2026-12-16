@@ -2336,6 +2336,15 @@
       cachedEvents = d.events || [];
       updateEvents(cachedEvents);
     }).catch(function () {});
+    fetch("/api/edgecloud/mode").then(function (r) { return r.json(); }).then(function (m) {
+      var mode = (m && m.mode) || "real";
+      var sel = document.getElementById("ec-mode-select");
+      var pill = document.getElementById("ec-mode-pill");
+      if (sel && sel.value !== mode) sel.value = mode;
+      if (pill) {
+        pill.textContent = mode === "real" ? "Mode: Real (96f)" : "Mode: Synthetic (21f)";
+      }
+    }).catch(function () {});
   }
 
   window.addEventListener("resize", function () {
@@ -2354,6 +2363,16 @@
   if (stopBtn) {
     stopBtn.addEventListener("click", function () {
       fetch("/api/edgecloud/stream/stop", { method: "POST" }).then(pollAll).catch(function () {});
+    });
+  }
+  var modeSelect = document.getElementById("ec-mode-select");
+  if (modeSelect) {
+    modeSelect.addEventListener("change", function () {
+      fetch("/api/edgecloud/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: modeSelect.value }),
+      }).then(pollAll).catch(function () {});
     });
   }
 

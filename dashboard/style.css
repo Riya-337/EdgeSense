@@ -1346,7 +1346,8 @@ input[type="number"] {
 }
 
 .ec-chart-box.span-full {
-  grid-column: 1 / -1;
+    grid-column: span 1;
+    height: 50px;
 }
 
 .ec-chart-box h3 {

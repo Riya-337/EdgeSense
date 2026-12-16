@@ -104,11 +104,14 @@ def test_edgecloud_api_endpoints(tmp_path: Path, monkeypatch) -> None:
             mock_post.return_value.status_code = 200
             mock_post.return_value.json.return_value = {
                 "processed_by": "AZURE_CLOUD",
+                "model_version": "real_96f",
                 "is_anomaly": False,
                 "confidence": 0.05,
                 "inference_time_ms": 5.0,
             }
-            engine.process_telemetry(_sample_payload())
+            payload = _sample_payload()
+            payload.update({"data_source": "real", "model_mode": "real"})
+            engine.process_telemetry(payload)
 
     res_events = client.get("/api/edgecloud/events?limit=10")
     assert res_events.status_code == 200
@@ -120,6 +123,8 @@ def test_edgecloud_api_endpoints(tmp_path: Path, monkeypatch) -> None:
     assert data["total_predictions"] == 1
     assert data["cloud_count"] == 1
     assert data["avg_cloud_latency_ms"] == 42.0
+    assert data["latest_event"]["data_source"] == "real"
+    assert data["latest_event"]["model_version"] == "real_96f"
 
     res_health = client.get("/api/edgecloud/health")
     assert res_health.status_code == 200

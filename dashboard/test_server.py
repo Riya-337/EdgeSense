@@ -284,7 +284,8 @@ def test_replay_alerts_ack_and_engine_log_sync(client, tmp_path, monkeypatch):
         "total_round_trip_time_ms": 45.2,
         "routing_decision": "AZURE_CLOUD",
         "routing_reason": "PRIMARY DEFAULT STATE",
-        "data_source": "synthetic",
+        "data_source": "real_model_sim_stream",
+        "model_version": "real_96f",
         "ground_truth": {"label": "0"},
     }
     log_path.write_text(json.dumps(ev) + "\n", encoding="utf-8")

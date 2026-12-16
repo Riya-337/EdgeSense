@@ -252,16 +252,19 @@ def sync_engine_event_log(conn: sqlite3.Connection) -> int:
         feats = ev.get("features") if isinstance(ev.get("features"), dict) else {}
         prob = float(ev.get("anomaly_probability") or 0.0)
         anom = 1 if ev.get("anomaly_detected") else 0
-        gt = ev.get("ground_truth") if ev.get("data_source") == "synthetic" else None
+        data_source = ev.get("data_source")
+        gt = ev.get("ground_truth") if data_source in {"synthetic", "real_model_sim_stream"} else None
+        model_name = "real" if data_source in {"real", "real_model_sim_stream"} else "synthetic"
         cur = conn.execute(
             """
             INSERT INTO events (
                 timestamp, source, model, features, probability, anomaly,
                 ground_truth, routing, cloud_latency_ms, inference_time_ms, total_round_trip_time_ms
-            ) VALUES (?, 'engine', 'synthetic', ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, 'engine', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 ts,
+                model_name,
                 json.dumps(feats),
                 prob,
                 anom,
@@ -1099,6 +1102,7 @@ def _read_decision_csv_rows(limit: int | None = None) -> list[dict[str, Any]]:
             "inference_time_ms": _safe_float(row.get("inference_time_ms")),
             "total_roundtrip_ms": _safe_float(row.get("total_roundtrip_ms")),
             "data_source": row.get("data_source", ""),
+            "model_version": row.get("model_version", ""),
             "vib_peak": _safe_float(row.get("vib_peak")),
             "vib_rms": _safe_float(row.get("vib_rms")),
             "features": {
@@ -1228,14 +1232,15 @@ def get_edgecloud_summary() -> dict[str, Any]:
     latest_deviations: list[dict[str, Any]] = []
     baseline = getattr(adapter.ARTIFACTS, "sim_healthy_baseline", None)
     if latest_ev and baseline and isinstance(latest_ev.get("features"), dict):
-        medians = baseline.get("median", {})
-        mads = baseline.get("mad", {})
         for feat, val in latest_ev["features"].items():
-            if val is None or feat not in medians:
+            if val is None or feat not in baseline:
                 continue
-            med = float(medians[feat])
-            mad = float(mads.get(feat, 1.0)) or 1.0
-            z = round((val - med) / mad, 3)
+            med, iqr = baseline[feat]
+            med = float(med)
+            iqr = float(iqr)
+            if not iqr:
+                iqr = 1.0
+            z = round((val - med) / iqr, 3)
             latest_deviations.append({"feature": feat, "z_score": z, "value": val, "baseline_median": round(med, 4)})
         latest_deviations.sort(key=lambda d: abs(d["z_score"]), reverse=True)
 
@@ -1332,6 +1337,43 @@ def get_edgecloud_health() -> dict[str, Any]:
     }
 
 
+def _stream_config_path() -> Path:
+    return _decision_csv_path().parent / "stream_config.json"
+
+
+def _read_stream_mode() -> str:
+    cfg = _stream_config_path()
+    try:
+        if cfg.is_file():
+            data = json.loads(cfg.read_text(encoding="utf-8"))
+            mode = str(data.get("mode", "")).strip().lower()
+            if mode in {"real", "synthetic"}:
+                return mode
+    except Exception:
+        pass
+    return "real"
+
+
+class StreamModeRequest(BaseModel):
+    mode: str
+
+
+@app.get("/api/edgecloud/mode")
+def get_edgecloud_mode() -> dict[str, str]:
+    return {"mode": _read_stream_mode()}
+
+
+@app.post("/api/edgecloud/mode")
+def set_edgecloud_mode(body: StreamModeRequest) -> dict[str, str]:
+    mode = (body.mode or "").strip().lower()
+    if mode not in {"real", "synthetic"}:
+        raise HTTPException(status_code=422, detail="mode must be 'real' or 'synthetic'")
+    cfg = _stream_config_path()
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text(json.dumps({"mode": mode}, indent=2) + "\n", encoding="utf-8")
+    return {"status": "ok", "mode": mode}
+
+
 @app.get("/api/edgecloud/stream/status")
 def get_stream_status() -> dict[str, Any]:
     running, pid = _is_engine_running()
@@ -1382,8 +1424,5 @@ def stop_stream() -> dict[str, Any]:
 
 
 __all__ = ["app"]
-
-
-
 
 

@@ -324,6 +324,11 @@
         <div class="ec-control-actions">
           <span class="badge badge-neutral" id="ec-engine-status" data-ec-engine-status>Engine: checking…</span>
           <span class="badge badge-neutral" id="ec-data-source">Source: —</span>
+          <span class="badge badge-neutral" id="ec-mode-pill">Mode: Real (96f)</span>
+          <select id="ec-mode-select" class="btn btn-secondary" aria-label="Data and Model Mode">
+            <option value="real">Data &amp; Model: Real Pump Data (model_real)</option>
+            <option value="synthetic">Data &amp; Model: Synthetic Stress Test (model)</option>
+          </select>
           <button type="button" class="btn btn-primary" id="ec-start-btn">Start Stream</button>
           <button type="button" class="btn btn-secondary" id="ec-stop-btn">Stop Stream</button>
         </div>
@@ -801,8 +806,8 @@
             <tr><td><code>total_round_trip_time_ms</code></td><td>number</td><td>Decision engine round-trip time in ms.</td></tr>
             <tr><td><code>routing_decision</code></td><td>string</td><td><code>AZURE_CLOUD</code>, <code>LOCAL_EDGE</code>, or <code>LOCAL_EDGE_FALLBACK</code>.</td></tr>
             <tr><td><code>routing_reason</code></td><td>string</td><td>Rule trigger explanation.</td></tr>
-            <tr><td><code>data_source</code></td><td>string</td><td><code>"synthetic"</code> or <code>"real"</code>.</td></tr>
-            <tr><td><code>ground_truth</code></td><td>object | null</td><td><strong>Present only for synthetic rows</strong>; <code>null</code> for real data.</td></tr>
+            <tr><td><code>data_source</code></td><td>string</td><td><code>"synthetic"</code>, <code>"real"</code>, or <code>"real_model_sim_stream"</code> (simulated telemetry evaluated by the real-data model).</td></tr>
+            <tr><td><code>ground_truth</code></td><td>object | null</td><td>Present when the telemetry row includes a label; otherwise <code>null</code>.</td></tr>
           </tbody>
         </table>
       </div>

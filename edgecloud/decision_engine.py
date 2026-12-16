@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import joblib
 import psutil
 import requests
 
@@ -20,6 +21,33 @@ if not DEFAULT_SIMULATION_DATA.is_file():
 DEFAULT_DECISION_CSV = Path(__file__).resolve().parent.parent / "data" / "decision_events.csv"
 DEFAULT_LOCK_FILE = Path(__file__).resolve().parent.parent / "data" / ".decision_engine.lock"
 SIMULATION_METADATA = {"label", "fault", "severity", "speed", "condition", "hum"}
+REAL_MODEL_SIM_STREAM = "real_model_sim_stream"
+
+_PACKAGED_REAL_MODEL = Path(__file__).resolve().parent / "model_real.joblib"
+REAL_MODEL_PATH = (
+    _PACKAGED_REAL_MODEL
+    if _PACKAGED_REAL_MODEL.is_file()
+    else Path(__file__).resolve().parent.parent / "edgesense_ml" / "model_real.joblib"
+)
+if not REAL_MODEL_PATH.is_file():
+    raise FileNotFoundError(f"Real model artifact not found at {REAL_MODEL_PATH}")
+
+REAL_MODEL_BUNDLE = joblib.load(REAL_MODEL_PATH)
+REAL_FEATURE_NAMES: list[str] = list(REAL_MODEL_BUNDLE["features"])
+REAL_BASELINES: dict[tuple[str, str], dict[str, tuple[float, float]]] = REAL_MODEL_BUNDLE["baseline"]
+REAL_SCALE_FREE: set[str] = set(REAL_MODEL_BUNDLE.get("scale_free", []))
+DEFAULT_OPERATING_POINT = ("Motor-2", "75")
+if DEFAULT_OPERATING_POINT not in REAL_BASELINES:
+    DEFAULT_OPERATING_POINT = next(iter(REAL_BASELINES))
+CHANNEL_FEATURE_NAMES = tuple(
+    name for name in REAL_FEATURE_NAMES if name.startswith("ch")
+)
+REAL_FEATURE_COUNT = len(REAL_FEATURE_NAMES)
+if REAL_FEATURE_COUNT != 96 or len(CHANNEL_FEATURE_NAMES) != 75:
+    raise ValueError(
+        f"Expected a 96-feature real model with 75 channel features, got "
+        f"{len(REAL_FEATURE_NAMES)} and {len(CHANNEL_FEATURE_NAMES)}"
+    )
 
 FEATURE_COLUMNS = [
     "vib_rms",
@@ -58,6 +86,7 @@ CSV_COLUMNS = [
     "inference_time_ms",
     "total_roundtrip_ms",
     "data_source",
+    "model_version",
 ]
 
 MAX_LATENCY_THRESHOLD_MS = 100.0  # If Cloud latency > 100ms, fall back to Local
@@ -98,7 +127,7 @@ class EdgeSenseDecisionEngine:
     ) -> dict[str, Any]:
         simulation = sensor_payload.get("simulation")
         data_source = sensor_payload.get("data_source")
-        if data_source not in {"synthetic", "real"}:
+        if data_source not in {"synthetic", "real", REAL_MODEL_SIM_STREAM}:
             data_source = "synthetic" if isinstance(simulation, dict) and "label" in simulation else "real"
 
         measured_cloud_latency = (
@@ -106,7 +135,7 @@ class EdgeSenseDecisionEngine:
         )
         return {
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-            "features": dict(sensor_payload.get("features", {})),
+            "features": dict(sensor_payload.get("raw_features", sensor_payload.get("features", {}))),
             "anomaly_detected": prediction.get("is_anomaly"),
             "anomaly_probability": prediction.get("confidence"),
             "processing_location": prediction.get("processed_by"),
@@ -116,7 +145,8 @@ class EdgeSenseDecisionEngine:
             "routing_decision": routing_decision,
             "routing_reason": routing_reason,
             "data_source": data_source,
-            "ground_truth": simulation if data_source == "synthetic" else None,
+            "model_version": prediction.get("model_version"),
+            "ground_truth": simulation if isinstance(simulation, dict) and "label" in simulation else None,
         }
 
     @staticmethod
@@ -166,6 +196,7 @@ class EdgeSenseDecisionEngine:
                 "inference_time_ms": "" if event.get("inference_time_ms") is None else event.get("inference_time_ms"),
                 "total_roundtrip_ms": "" if event.get("total_round_trip_time_ms") is None else event.get("total_round_trip_time_ms"),
                 "data_source": event.get("data_source") or "",
+                "model_version": event.get("model_version") or "",
             }
 
             with csv_path.open("a", encoding="utf-8", newline="") as fh:
@@ -208,7 +239,7 @@ class EdgeSenseDecisionEngine:
     def process_telemetry(self, sensor_payload: dict[str, Any]) -> dict[str, Any]:
         metrics = self.inspect_system()
         cloud_lat = metrics["cloud_latency_ms"]
-        vib = sensor_payload.get("features", {}).get("vib_peak", 0.0)
+        vib = sensor_payload.get("raw_features", sensor_payload.get("features", {})).get("vib_peak", 0.0)
 
         reasoning = ""
         target = "AZURE_CLOUD"
@@ -286,13 +317,76 @@ class EdgeSenseDecisionEngine:
             )
 
 def simulation_payload(row: dict[str, str]) -> dict[str, Any]:
-    metadata = {name: row[name] for name in SIMULATION_METADATA}
+    metadata = {name: row[name] for name in SIMULATION_METADATA if name in row}
     features = {
         name: float(value)
         for name, value in row.items()
         if name not in SIMULATION_METADATA
     }
-    return {"features": features, "simulation": metadata, "data_source": "synthetic"}
+    return {
+        "features": features,
+        "simulation": metadata,
+        "data_source": "synthetic",
+        "model_mode": "synthetic",
+    }
+
+
+def real_model_sim_payload(
+    row: dict[str, str],
+    operating_point: tuple[str, str] = DEFAULT_OPERATING_POINT,
+) -> dict[str, Any]:
+    simulation = {name: row[name] for name in SIMULATION_METADATA if name in row}
+    raw_features = {
+        name: float(row[name])
+        for name in FEATURE_COLUMNS
+        if name in row
+    }
+    if missing := [name for name in FEATURE_COLUMNS if name not in raw_features]:
+        raise ValueError(f"Simulated telemetry row is missing shared features: {', '.join(missing)}")
+
+    channel_descriptors = tuple(
+        name.removeprefix("ch1_")
+        for name in CHANNEL_FEATURE_NAMES
+        if name.startswith("ch1_")
+    )
+    for channel in range(1, 6):
+        for descriptor in channel_descriptors:
+            shared_feature = descriptor.removeprefix("vib_")
+            source_feature = f"vib_{shared_feature}"
+            if source_feature not in raw_features:
+                raise ValueError(f"Simulated telemetry row is missing channel source feature: {source_feature}")
+            raw_features[f"ch{channel}_{descriptor}"] = raw_features[source_feature]
+
+    missing_model_features = [name for name in REAL_FEATURE_NAMES if name not in raw_features]
+    if missing_model_features:
+        raise ValueError(
+            f"Unable to construct the real-model feature vector: {', '.join(missing_model_features[:10])}"
+        )
+
+    baseline = REAL_BASELINES[operating_point]
+    features: dict[str, float] = {}
+    for name in REAL_FEATURE_NAMES:
+        value = raw_features[name]
+        if name not in REAL_SCALE_FREE:
+            median, iqr = baseline[name]
+            denominator = iqr if iqr != 0 else abs(median) + 1e-12
+            value = (value - median) / denominator
+        features[name] = value
+
+    return {
+        "features": features,
+        "raw_features": {name: raw_features[name] for name in FEATURE_COLUMNS},
+        "setup": operating_point[0],
+        "speed": operating_point[1],
+        "simulation": simulation,
+        "data_source": REAL_MODEL_SIM_STREAM,
+        "model_mode": "real",
+        "features_normalized": True,
+    }
+
+
+def get_active_mode() -> str:
+    return REAL_MODEL_SIM_STREAM
 
 
 def _acquire_instance_lock(lock_path: Path = DEFAULT_LOCK_FILE):
@@ -308,33 +402,52 @@ def _acquire_instance_lock(lock_path: Path = DEFAULT_LOCK_FILE):
     return fh
 
 
-def run_simulation(source: Path, interval: float, limit: int, loop: bool = False) -> None:
+def load_telemetry_rows(source: Path | None = None) -> list[dict[str, str]]:
+    data_path = source or DEFAULT_SIMULATION_DATA
+    if not data_path.is_file():
+        raise FileNotFoundError(f"Telemetry CSV not found at {data_path}")
+
+    with data_path.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    if not rows:
+        raise ValueError(f"Telemetry CSV has no data rows: {data_path}")
+    for row_number, row in enumerate(rows, start=2):
+        payload = real_model_sim_payload(row)
+        if list(payload["features"]) != REAL_FEATURE_NAMES:
+            raise ValueError(f"Telemetry row {row_number} does not match model_real.joblib feature order ({data_path})")
+    return rows
+
+
+def run_simulation(source: Path | None, interval: float, limit: int, loop: bool = False) -> None:
     lock_fh = _acquire_instance_lock()
     if lock_fh is None:
         print("Another EdgeSense decision engine instance is already running.", file=sys.stderr)
         sys.exit(1)
 
     engine = EdgeSenseDecisionEngine()
-    print("EdgeSense live simulation replay (synthetic data; one CSV row represents a 1-second window)")
-    print(f"Source: {source}")
+    print(f"EdgeSense live telemetry stream (mode: {get_active_mode()})")
     print(f"Cloud latency limit: {MAX_LATENCY_THRESHOLD_MS} ms")
+
+    rows = load_telemetry_rows(source)
+    print(f"Telemetry source: {source or DEFAULT_SIMULATION_DATA}")
+    row_index = 0
 
     try:
         iteration = 0
         while True:
-            with source.open(newline="") as stream:
-                rows = csv.DictReader(stream)
-                for row in rows:
-                    iteration += 1
-                    started = time.monotonic()
-                    payload = simulation_payload(row)
-                    out = engine.process_telemetry(payload)
-                    print(json.dumps(out["event"], allow_nan=False))
-                    if limit and iteration >= limit:
-                        return
-                    time.sleep(max(0.0, interval - (time.monotonic() - started)))
-            if not loop:
-                break
+            started = time.monotonic()
+            row = rows[row_index % len(rows)]
+            payload = real_model_sim_payload(row)
+            row_index += 1
+
+            iteration += 1
+            out = engine.process_telemetry(payload)
+            print(json.dumps(out["event"], allow_nan=False))
+            if limit and iteration >= limit:
+                return
+            if not loop and row_index >= len(rows):
+                return
+            time.sleep(max(0.0, interval - (time.monotonic() - started)))
     finally:
         try:
             fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
@@ -346,9 +459,9 @@ def run_simulation(source: Path, interval: float, limit: int, loop: bool = False
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Replay simulated EdgeSense pump telemetry in real time.")
-    parser.add_argument("--source", type=Path, default=DEFAULT_SIMULATION_DATA)
-    parser.add_argument("--interval", type=float, default=1.0, help="seconds between simulated windows")
+    parser = argparse.ArgumentParser(description="Stream EdgeSense pump telemetry from the configured data source.")
+    parser.add_argument("--source", type=Path, help="override the CSV selected by the configured data source")
+    parser.add_argument("--interval", type=float, default=1.0, help="seconds between telemetry windows")
     parser.add_argument("--limit", type=int, default=0, help="stop after this many rows (0 means the whole file)")
     parser.add_argument("--loop", action="store_true", help="loop continuously over the source CSV")
     arguments = parser.parse_args()
