@@ -18,6 +18,12 @@ CLOUD_URL = os.getenv("CLOUD_URL", "http://20.204.11.46:8002/predict")
 DEFAULT_SIMULATION_DATA = Path(__file__).resolve().parent.parent / "edgesense_ml" / "simulated_features.csv"
 if not DEFAULT_SIMULATION_DATA.is_file():
     DEFAULT_SIMULATION_DATA = Path(__file__).resolve().parent / "edgesense_ml" / "simulated_features.csv"
+# Local demo: prefer the real NLN-EMP windows file if present (delete it to go back to the simulated stream).
+_REAL_WINDOWS_DEMO = Path(__file__).resolve().parent.parent / "edgesense_ml" / "real_windows_demo.csv"
+if os.getenv("EDGESENSE_TELEMETRY_CSV"):
+    DEFAULT_SIMULATION_DATA = Path(os.environ["EDGESENSE_TELEMETRY_CSV"]).expanduser()
+elif _REAL_WINDOWS_DEMO.is_file():
+    DEFAULT_SIMULATION_DATA = _REAL_WINDOWS_DEMO
 DEFAULT_DECISION_CSV = Path(__file__).resolve().parent.parent / "data" / "decision_events.csv"
 DEFAULT_LOCK_FILE = Path(__file__).resolve().parent.parent / "data" / ".decision_engine.lock"
 SIMULATION_METADATA = {"label", "fault", "severity", "speed", "condition", "hum"}
@@ -355,7 +361,12 @@ def real_model_sim_payload(
             source_feature = f"vib_{shared_feature}"
             if source_feature not in raw_features:
                 raise ValueError(f"Simulated telemetry row is missing channel source feature: {source_feature}")
-            raw_features[f"ch{channel}_{descriptor}"] = raw_features[source_feature]
+            channel_key = f"ch{channel}_{descriptor}"
+            # Use the row's own per-sensor value when present (real windows); otherwise copy the shared value.
+            if row.get(channel_key) not in (None, ""):
+                raw_features[channel_key] = float(row[channel_key])
+            else:
+                raw_features[channel_key] = raw_features[source_feature]
 
     missing_model_features = [name for name in REAL_FEATURE_NAMES if name not in raw_features]
     if missing_model_features:
